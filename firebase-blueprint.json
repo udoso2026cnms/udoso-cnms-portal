@@ -1,0 +1,453 @@
+{
+  "entities": {
+    "BrandingConfig": {
+      "title": "BrandingConfig",
+      "description": "Global institutional logos and footer settings uploaded once by Admin.",
+      "type": "object",
+      "properties": {
+        "udomLogoDataUrl": { "type": "string", "maxLength": 250000 },
+        "udosoLogoDataUrl": { "type": "string", "maxLength": 250000 },
+        "footerLine1": { "type": "string", "maxLength": 200 },
+        "footerLine2": { "type": "string", "maxLength": 200 },
+        "footerContact": { "type": "string", "maxLength": 200 },
+        "academicYear": { "type": "string", "maxLength": 30 },
+        "headerBarColors": { "type": "array" },
+        "headerBarHeightPx": { "type": "integer" },
+        "headerBarWidthPct": { "type": "integer" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "footerLine1",
+        "footerLine2",
+        "footerContact",
+        "academicYear",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AdminSecurityConfig": {
+      "title": "AdminSecurityConfig",
+      "description": "Salted SHA-256 hash for Admin delete confirmation password (Admin-only).",
+      "type": "object",
+      "properties": {
+        "deletePinSalt": { "type": "string", "maxLength": 64 },
+        "deletePinHash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deletePinSalt", "deletePinHash", "updatedByUid", "updatedAt"]
+    },
+    "OfficeAccess": {
+      "title": "OfficeAccess",
+      "description": "Active member emails for a specific office so co-leaders can populate allowedEmails for their own office only.",
+      "type": "object",
+      "properties": {
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["officeId", "memberEmails", "updatedAt"]
+    },
+    "OfficeUnit": {
+      "title": "OfficeUnit",
+      "description": "Public directory entry for one of the 8 UDOSO-CNMS offices or secretariats.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "shortName": { "type": "string", "maxLength": 80 },
+        "order": { "type": "integer" },
+        "qrContactText": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "shortName", "order", "updatedAt"]
+    },
+    "OfficeAsset": {
+      "title": "OfficeAsset",
+      "description": "Protected official stamp and contact QR barcode for an office/secretariat (active leaders only).",
+      "type": "object",
+      "properties": {
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stampDataUrl": { "type": "string", "maxLength": 220000 },
+        "qrBarcodeDataUrl": { "type": "string", "maxLength": 220000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["officeId", "updatedByUid", "updatedAt"]
+    },
+    "LeaderProfile": {
+      "title": "LeaderProfile",
+      "description": "Governance roster entry for one of the 13 UDOSO-CNMS leaders (PII and signatures isolated).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 140 },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "order": { "type": "integer" },
+        "isAdminRole": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "fullName",
+        "title",
+        "officeId",
+        "officeName",
+        "order",
+        "isAdminRole",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "LeaderSignatureAsset": {
+      "title": "LeaderSignatureAsset",
+      "description": "Protected official signature image and profile photo for a leader (active leaders only).",
+      "type": "object",
+      "properties": {
+        "leaderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "signatureDataUrl": { "type": "string", "maxLength": 220000 },
+        "photoDataUrl": { "type": "string", "maxLength": 220000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leaderId", "updatedByUid", "updatedAt"]
+    },
+    "LeaderPrivateContact": {
+      "title": "LeaderPrivateContact",
+      "description": "Isolated PII (email, phone, boundUid) for a leader.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "boundUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "phone", "updatedAt"]
+    },
+    "EmailBinding": {
+      "title": "EmailBinding",
+      "description": "Admin-assigned whitelist mapping Google email to a UDOSO-CNMS leader and role.",
+      "type": "object",
+      "properties": {
+        "emailLower": { "type": "string", "maxLength": 160 },
+        "leaderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin", "leader"] },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 140 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["emailLower", "leaderId", "officeId", "role", "fullName", "title", "active", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account linked strictly via EmailBinding.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailLower": { "type": "string", "maxLength": 160 },
+        "emailSlug": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "leaderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin", "leader"] },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 140 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "emailLower", "emailSlug", "leaderId", "officeId", "role", "fullName", "title", "active", "createdAt", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Request from a signed-in Google user to be linked to one of the 13 leader seats.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailLower": { "type": "string", "maxLength": 160 },
+        "requestedLeaderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "emailLower", "requestedLeaderId", "displayName", "status", "createdAt", "updatedAt"]
+    },
+    "DirectiveAnnouncement": {
+      "title": "DirectiveAnnouncement",
+      "description": "Scoped announcement/directive (personal, office, or all) with uploaded image/PDF and WhatsApp CR group share anti-duplication log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "scope": { "type": "string", "enum": ["personal", "office", "all"] },
+        "targetOfficeId": { "type": "string", "maxLength": 64 },
+        "targetLeaderId": { "type": "string", "maxLength": 64 },
+        "sourceType": { "type": "string", "enum": ["uploaded_image", "uploaded_pdf", "official_studio", "text_notice"] },
+        "attachmentName": { "type": "string", "maxLength": 200 },
+        "attachmentMime": { "type": "string", "maxLength": 100 },
+        "attachmentDataUrl": { "type": "string", "maxLength": 750000 },
+        "studioAnnouncementId": { "type": "string", "maxLength": 80 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdByOfficeId": { "type": "string", "maxLength": 64 },
+        "allowedEmails": { "type": "array" },
+        "waYear1Shared": { "type": "boolean" },
+        "waYear1SharedBy": { "type": "string", "maxLength": 120 },
+        "waYear1SharedAt": { "type": "string", "maxLength": 60 },
+        "waYear1Mode": { "type": "string", "enum": ["system", "external", ""] },
+        "waYear2Shared": { "type": "boolean" },
+        "waYear2SharedBy": { "type": "string", "maxLength": 120 },
+        "waYear2SharedAt": { "type": "string", "maxLength": 60 },
+        "waYear2Mode": { "type": "string", "enum": ["system", "external", ""] },
+        "waYear3Shared": { "type": "boolean" },
+        "waYear3SharedBy": { "type": "string", "maxLength": 120 },
+        "waYear3SharedAt": { "type": "string", "maxLength": 60 },
+        "waYear3Mode": { "type": "string", "enum": ["system", "external", ""] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "title", "summary", "scope", "targetOfficeId", "targetLeaderId",
+        "sourceType", "createdByUid", "createdByEmail", "createdByName",
+        "createdByOfficeId", "allowedEmails",
+        "waYear1Shared", "waYear2Shared", "waYear3Shared",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "OfficialAnnouncementDoc": {
+      "title": "OfficialAnnouncementDoc",
+      "description": "Rich-text official announcement formatted per UDOSO template with 5 themes per office.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64 },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "themeId": { "type": "string", "maxLength": 64 },
+        "dateText": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 200 },
+        "blocks": { "type": "array" },
+        "bodyFontFamily": { "type": "string", "maxLength": 60 },
+        "bodyLineHeight": { "type": "number" },
+        "headerBarColors": { "type": "array" },
+        "headerBarHeightPx": { "type": "integer" },
+        "headerBarWidthPct": { "type": "integer" },
+        "signatoryLeaderIds": { "type": "array" },
+        "includeStamp": { "type": "boolean" },
+        "includeQr": { "type": "boolean" },
+        "stampPlacement": {
+          "type": "string",
+          "enum": [
+            "beside_signature",
+            "below_name_center",
+            "right_margin",
+            "overlap_right",
+            "beside_right",
+            "center_above"
+          ]
+        },
+        "stampRotation": { "type": "integer" },
+        "stampSizePx": { "type": "integer" },
+        "signatureRotation": { "type": "integer" },
+        "stampOffsetX": { "type": "integer" },
+        "stampOffsetY": { "type": "integer" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "officeId", "officeName", "themeId", "dateText", "title",
+        "blocks", "signatoryLeaderIds", "includeStamp", "includeQr",
+        "createdByUid", "createdByEmail", "createdByName",
+        "allowedEmails", "createdAt", "updatedAt"
+      ]
+    },
+    "DailyActivityLog": {
+      "title": "DailyActivityLog",
+      "description": "Daily activity entry or explicit zero-activity marker for an office/secretariat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64 },
+        "monthKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "displayDate": { "type": "string", "maxLength": 40 },
+        "isNoActivity": { "type": "boolean" },
+        "tukio": { "type": "string", "maxLength": 600 },
+        "utekelezaji": { "type": "string", "maxLength": 3500 },
+        "hatua": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "officeId", "monthKey", "dateKey", "displayDate",
+        "isNoActivity", "tukio", "utekelezaji", "hatua",
+        "createdByUid", "createdByEmail", "createdByName",
+        "allowedEmails", "createdAt", "updatedAt"
+      ]
+    },
+    "MonthlyReport": {
+      "title": "MonthlyReport",
+      "description": "Submitted monthly activity report for an office/secretariat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "monthLabelSw": { "type": "string", "maxLength": 40 },
+        "officeId": { "type": "string", "maxLength": 64 },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "officeOrder": { "type": "integer" },
+        "heading": { "type": "string", "maxLength": 300 },
+        "rows": { "type": "array" },
+        "preparedByLeaders": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "submitted", "merged"] },
+        "submittedByUid": { "type": "string", "maxLength": 128 },
+        "submittedByEmail": { "type": "string", "maxLength": 160 },
+        "submittedByName": { "type": "string", "maxLength": 120 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "monthKey", "monthLabelSw", "officeId", "officeName",
+        "officeOrder", "heading", "rows", "preparedByLeaders", "status",
+        "submittedByUid", "submittedByEmail", "submittedByName",
+        "allowedEmails", "createdAt", "updatedAt"
+      ]
+    },
+    "MergedReport": {
+      "title": "MergedReport",
+      "description": "Unified CNMS monthly report merged by Katibu Mkuu Mtendaji.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "monthKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "monthLabelSw": { "type": "string", "maxLength": 40 },
+        "heading": { "type": "string", "maxLength": 300 },
+        "sections": { "type": "array" },
+        "preparedByName": { "type": "string", "maxLength": 120 },
+        "preparedByTitle": { "type": "string", "maxLength": 160 },
+        "mergedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "monthKey", "monthLabelSw", "heading", "sections",
+        "preparedByName", "preparedByTitle", "mergedByUid",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CongratsPoster": {
+      "title": "CongratsPoster",
+      "description": "Congratulatory or birthday poster created by an office/secretariat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64 },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "themeId": { "type": "string", "maxLength": 64 },
+        "occasionType": { "type": "string", "enum": ["birthday", "congratulations", "appreciation"] },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "recipientRole": { "type": "string", "maxLength": 140 },
+        "headline": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "photoDataUrl": { "type": "string", "maxLength": 400000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "officeId", "officeName", "themeId", "occasionType",
+        "recipientName", "recipientRole", "headline", "message",
+        "createdByUid", "createdByEmail", "allowedEmails",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/branding": {
+      "schema": { "$ref": "#/entities/BrandingConfig" },
+      "description": "Global institutional logos and footer settings."
+    },
+    "/settings/adminSecurity": {
+      "schema": { "$ref": "#/entities/AdminSecurityConfig" },
+      "description": "Admin-only salted delete confirmation password hash."
+    },
+    "/officeAccess/{officeId}": {
+      "schema": { "$ref": "#/entities/OfficeAccess" },
+      "description": "Scoped office member email list readable only by active leaders of that office or Admin."
+    },
+    "/offices/{officeId}": {
+      "schema": { "$ref": "#/entities/OfficeUnit" },
+      "description": "8 official UDOSO-CNMS offices and secretariats."
+    },
+    "/officeAssets/{officeId}": {
+      "schema": { "$ref": "#/entities/OfficeAsset" },
+      "description": "Official stamps and contact QR barcodes per office (active leaders only)."
+    },
+    "/leaders/{leaderId}": {
+      "schema": { "$ref": "#/entities/LeaderProfile" },
+      "description": "Public governance roster for the 13 leaders."
+    },
+    "/leaderAssets/{leaderId}": {
+      "schema": { "$ref": "#/entities/LeaderSignatureAsset" },
+      "description": "Official signatures for leaders (active leaders only)."
+    },
+    "/leaders/{leaderId}/private/contact": {
+      "schema": { "$ref": "#/entities/LeaderPrivateContact" },
+      "description": "Isolated PII contact record for each leader."
+    },
+    "/emailDirectory/{emailSlug}": {
+      "schema": { "$ref": "#/entities/EmailBinding" },
+      "description": "Admin-assigned Google email to leader/office role mapping."
+    },
+    "/userAccounts/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Active authenticated user session role bindings."
+    },
+    "/accessRequests/{uid}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Access requests from unmapped signed-in users."
+    },
+    "/directives/{directiveId}": {
+      "schema": { "$ref": "#/entities/DirectiveAnnouncement" },
+      "description": "Scoped announcements/directives and WhatsApp CR share tracking."
+    },
+    "/officialAnnouncements/{announcementId}": {
+      "schema": { "$ref": "#/entities/OfficialAnnouncementDoc" },
+      "description": "Official rich-text announcements formatted per UDOSO template."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DailyActivityLog" },
+      "description": "Daily activity records and zero-activity markers per office."
+    },
+    "/monthlyReports/{reportId}": {
+      "schema": { "$ref": "#/entities/MonthlyReport" },
+      "description": "Submitted monthly reports per office."
+    },
+    "/mergedReports/{monthKey}": {
+      "schema": { "$ref": "#/entities/MergedReport" },
+      "description": "Merged unified CNMS monthly reports."
+    },
+    "/congratsPosters/{posterId}": {
+      "schema": { "$ref": "#/entities/CongratsPoster" },
+      "description": "Congratulatory and birthday posters per office."
+    }
+  }
+}

@@ -1,0 +1,345 @@
+export type UserRole = 'admin' | 'leader';
+
+export type OfficeId =
+  | 'ofisi_ya_gavana'
+  | 'elimu_uvumbuzi'
+  | 'fedha_mikopo'
+  | 'afya_jinsia'
+  | 'ulinzi_usafirishaji'
+  | 'makazi_mazingira'
+  | 'michezo_habari'
+  | 'katiba_sheria';
+
+export interface BrandingConfig {
+  udomLogoDataUrl?: string;
+  udosoLogoDataUrl?: string;
+  footerLine1: string;
+  footerLine2: string;
+  footerContact: string;
+  academicYear: string;
+  headerBarColors?: string[];
+  headerBarHeightPx?: number;
+  headerBarWidthPct?: number;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export interface AdminSecurityConfig {
+  deletePinSalt: string;
+  deletePinHash: string;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export interface OfficeAccess {
+  officeId: OfficeId;
+  memberEmails: string[];
+  updatedAt?: unknown;
+}
+
+export interface OfficeUnit {
+  id: OfficeId;
+  name: string;
+  shortName: string;
+  order: number;
+  qrContactText?: string;
+  updatedAt?: unknown;
+}
+
+export interface OfficeAsset {
+  officeId: OfficeId;
+  stampDataUrl?: string;
+  qrBarcodeDataUrl?: string;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export interface LeaderProfile {
+  id: string;
+  fullName: string;
+  title: string;
+  officeId: OfficeId;
+  officeName: string;
+  order: number;
+  isAdminRole: boolean;
+  active: boolean;
+  updatedAt?: unknown;
+}
+
+export interface LeaderSignatureAsset {
+  leaderId: string;
+  signatureDataUrl?: string;
+  photoDataUrl?: string;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export interface LeaderPrivateContact {
+  email: string;
+  phone: string;
+  boundUid?: string;
+  updatedAt?: unknown;
+}
+
+export interface EmailBinding {
+  emailLower: string;
+  leaderId: string;
+  officeId: OfficeId;
+  role: UserRole;
+  fullName: string;
+  title: string;
+  active: boolean;
+  updatedAt?: unknown;
+}
+
+export interface UserAccount {
+  uid: string;
+  emailLower: string;
+  emailSlug: string;
+  leaderId: string;
+  officeId: OfficeId;
+  role: UserRole;
+  fullName: string;
+  title: string;
+  active: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AccessRequest {
+  uid: string;
+  emailLower: string;
+  requestedLeaderId: string;
+  displayName: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type DirectiveScope = 'personal' | 'office' | 'all';
+export type DirectiveSourceType =
+  | 'uploaded_image'
+  | 'uploaded_pdf'
+  | 'official_studio'
+  | 'text_notice';
+
+export type WhatsAppShareMode = 'system' | 'external' | '';
+
+export interface DirectiveAnnouncement {
+  id: string;
+  title: string;
+  summary: string;
+  scope: DirectiveScope;
+  targetOfficeId: string;
+  targetLeaderId: string;
+  sourceType: DirectiveSourceType;
+  attachmentName?: string;
+  attachmentMime?: string;
+  attachmentDataUrl?: string;
+  studioAnnouncementId?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdByName: string;
+  createdByOfficeId: string;
+  allowedEmails: string[];
+  waYear1Shared: boolean;
+  waYear1SharedBy?: string;
+  waYear1SharedAt?: string;
+  waYear1Mode?: WhatsAppShareMode;
+  waYear2Shared: boolean;
+  waYear2SharedBy?: string;
+  waYear2SharedAt?: string;
+  waYear2Mode?: WhatsAppShareMode;
+  waYear3Shared: boolean;
+  waYear3SharedBy?: string;
+  waYear3SharedAt?: string;
+  waYear3Mode?: WhatsAppShareMode;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface RichTextSegment {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  sup?: boolean;
+  sub?: boolean;
+  color?: string;
+  bgColor?: string;
+  fontSizePt?: number;
+  fontFamily?: string;
+}
+
+export interface RichDocBlock {
+  id: string;
+  type:
+    | 'paragraph'
+    | 'heading1'
+    | 'heading2'
+    | 'bullet_list'
+    | 'ordered_list'
+    | 'table'
+    | 'divider';
+  align?: 'left' | 'center' | 'right' | 'justify';
+  indent?: number;
+  lineHeight?: number;
+  segments?: RichTextSegment[];
+  items?: RichTextSegment[][];
+  tableRows?: RichTextSegment[][][];
+  tableHasHeader?: boolean;
+}
+
+export interface OfficialAnnouncementTheme {
+  id: string;
+  officeId: OfficeId;
+  name: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentBg: string;
+  borderColor: string;
+  titleColor: string;
+  badgeText: string;
+}
+
+export type StampPlacement =
+  | 'beside_signature'
+  | 'below_name_center'
+  | 'right_margin'
+  | 'overlap_right'
+  | 'beside_right'
+  | 'center_above';
+
+export interface OfficialAnnouncementDoc {
+  id: string;
+  officeId: OfficeId;
+  officeName: string;
+  themeId: string;
+  dateText: string;
+  title: string;
+  blocks: RichDocBlock[];
+  bodyFontFamily?: string;
+  bodyLineHeight?: number;
+  headerBarColors?: string[];
+  headerBarHeightPx?: number;
+  headerBarWidthPct?: number;
+  signatoryLeaderIds: string[];
+  includeStamp: boolean;
+  includeQr: boolean;
+  stampPlacement?: StampPlacement;
+  stampRotation?: number;
+  stampSizePx?: number;
+  signatureRotation?: number;
+  stampOffsetX?: number;
+  stampOffsetY?: number;
+  createdByUid: string;
+  createdByEmail: string;
+  createdByName: string;
+  allowedEmails: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DailyActivityLog {
+  id: string;
+  officeId: OfficeId;
+  monthKey: string;
+  dateKey: string;
+  displayDate: string;
+  isNoActivity: boolean;
+  tukio: string;
+  utekelezaji: string;
+  hatua: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdByName: string;
+  allowedEmails: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ReportRow {
+  sn: number;
+  tarehe: string;
+  tukio: string;
+  utekelezaji: string;
+  hatua: string;
+}
+
+export interface ReportSignatoryInfo {
+  fullName: string;
+  title: string;
+}
+
+export interface MonthlyReport {
+  id: string;
+  monthKey: string;
+  monthLabelSw: string;
+  officeId: OfficeId;
+  officeName: string;
+  officeOrder: number;
+  heading: string;
+  rows: ReportRow[];
+  preparedByLeaders: ReportSignatoryInfo[];
+  status: 'draft' | 'submitted' | 'merged';
+  submittedByUid: string;
+  submittedByEmail: string;
+  submittedByName: string;
+  allowedEmails: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MergedReportSection {
+  officeId: OfficeId;
+  officeOrder: number;
+  sectionTitle: string;
+  rows: ReportRow[];
+}
+
+export interface MergedReport {
+  id: string;
+  monthKey: string;
+  monthLabelSw: string;
+  heading: string;
+  sections: MergedReportSection[];
+  preparedByName: string;
+  preparedByTitle: string;
+  mergedByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type PosterOccasion = 'birthday' | 'congratulations' | 'appreciation';
+
+export interface PosterTheme {
+  id: string;
+  officeId: OfficeId;
+  name: string;
+  bgFrom: string;
+  bgTo: string;
+  accentColor: string;
+  cardBg: string;
+  textColor: string;
+  subTextColor: string;
+  frameColor: string;
+}
+
+export interface CongratsPoster {
+  id: string;
+  officeId: OfficeId;
+  officeName: string;
+  themeId: string;
+  occasionType: PosterOccasion;
+  recipientName: string;
+  recipientRole: string;
+  headline: string;
+  message: string;
+  photoDataUrl?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  allowedEmails: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

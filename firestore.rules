@@ -1,0 +1,876 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && userEmail() == 'udoso2026cnms@gmail.com';
+    }
+
+    function hasAccount() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/userAccounts/$(request.auth.uid));
+    }
+
+    function getAccount() {
+      return get(/databases/$(database)/documents/userAccounts/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (hasAccount() && getAccount().role == 'admin' && getAccount().active == true);
+    }
+
+    function isActiveLeader() {
+      return isAdmin()
+        || (hasAccount() && getAccount().active == true);
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isBoundedMapList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isDocAccessAllowed(data) {
+      return isActiveLeader() && (
+        isAdmin()
+        || (data.allowedEmails is list && userEmail() in data.allowedEmails)
+      );
+    }
+
+    function isListAccessAllowed(data) {
+      return isActiveLeader() && (
+        isAdmin()
+        || userEmail() in data.allowedEmails
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // ------------------------------------------------------------------
+    function isValidBranding(data) {
+      return data.keys().hasAll([
+          'footerLine1', 'footerLine2', 'footerContact',
+          'academicYear', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'udomLogoDataUrl', 'udosoLogoDataUrl',
+          'footerLine1', 'footerLine2', 'footerContact',
+          'academicYear', 'headerBarColors', 'headerBarHeightPx',
+          'headerBarWidthPct', 'updatedByUid', 'updatedAt'
+        ])
+        && (!('udomLogoDataUrl' in data) || (data.udomLogoDataUrl is string && data.udomLogoDataUrl.size() <= 250000))
+        && (!('udosoLogoDataUrl' in data) || (data.udosoLogoDataUrl is string && data.udosoLogoDataUrl.size() <= 250000))
+        && data.footerLine1 is string && data.footerLine1.size() <= 200
+        && data.footerLine2 is string && data.footerLine2.size() <= 200
+        && data.footerContact is string && data.footerContact.size() <= 200
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30
+        && (!('headerBarColors' in data) || (isBoundedStringList(data.headerBarColors, 5) && data.headerBarColors.size() == 5))
+        && (!('headerBarHeightPx' in data) || (data.headerBarHeightPx is int && data.headerBarHeightPx >= 1 && data.headerBarHeightPx <= 12))
+        && (!('headerBarWidthPct' in data) || (data.headerBarWidthPct is int && data.headerBarWidthPct >= 40 && data.headerBarWidthPct <= 100))
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdminSecurity(data) {
+      return data.keys().hasAll(['deletePinSalt', 'deletePinHash', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['deletePinSalt', 'deletePinHash', 'updatedByUid', 'updatedAt'])
+        && data.deletePinSalt is string && data.deletePinSalt.size() >= 8 && data.deletePinSalt.size() <= 64
+        && data.deletePinHash is string && data.deletePinHash.size() == 64 && data.deletePinHash.matches('^[a-f0-9]{64}$')
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOfficeAccess(data, officeId) {
+      return data.keys().hasAll(['officeId', 'memberEmails', 'updatedAt'])
+        && data.keys().hasOnly(['officeId', 'memberEmails', 'updatedAt'])
+        && data.officeId is string && data.officeId == officeId && isValidId(data.officeId)
+        && isBoundedStringList(data.memberEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
+    function isMonthReportUnlocked(monthKey, officeId) {
+      return !exists(/databases/$(database)/documents/monthlyReports/$(monthKey + '__' + officeId))
+        || get(/databases/$(database)/documents/monthlyReports/$(monthKey + '__' + officeId)).data.status == 'draft';
+    }
+
+    function isValidOffice(data, officeId) {
+      return data.keys().hasAll(['id', 'name', 'shortName', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'shortName', 'order', 'qrContactText', 'updatedAt'])
+        && data.id is string && data.id == officeId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && data.shortName is string && data.shortName.size() >= 2 && data.shortName.size() <= 80
+        && data.order is int && data.order >= 1 && data.order <= 20
+        && (!('qrContactText' in data) || (data.qrContactText is string && data.qrContactText.size() <= 300))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOfficeAsset(data, officeId) {
+      return data.keys().hasAll(['officeId', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['officeId', 'stampDataUrl', 'qrBarcodeDataUrl', 'updatedByUid', 'updatedAt'])
+        && data.officeId is string && data.officeId == officeId && isValidId(data.officeId)
+        && (!('stampDataUrl' in data) || (data.stampDataUrl is string && data.stampDataUrl.size() <= 220000))
+        && (!('qrBarcodeDataUrl' in data) || (data.qrBarcodeDataUrl is string && data.qrBarcodeDataUrl.size() <= 220000))
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLeader(data, leaderId) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'title', 'officeId', 'officeName',
+          'order', 'isAdminRole', 'active', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fullName', 'title', 'officeId', 'officeName',
+          'order', 'isAdminRole', 'active', 'updatedAt'
+        ])
+        && data.id is string && data.id == leaderId && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.order is int && data.order >= 1 && data.order <= 30
+        && data.isAdminRole is bool
+        && data.active is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLeaderSignatureAsset(data, leaderId) {
+      return data.keys().hasAll(['leaderId', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['leaderId', 'signatureDataUrl', 'photoDataUrl', 'updatedByUid', 'updatedAt'])
+        && data.leaderId is string && data.leaderId == leaderId && isValidId(data.leaderId)
+        && (!('signatureDataUrl' in data) || (data.signatureDataUrl is string && data.signatureDataUrl.size() <= 220000))
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 220000))
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLeaderPrivateContact(data) {
+      return data.keys().hasAll(['email', 'phone', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'phone', 'boundUid', 'updatedAt'])
+        && data.email is string && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 60
+        && (!('boundUid' in data) || (data.boundUid is string && data.boundUid.size() <= 128))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidEmailBinding(data) {
+      return data.keys().hasAll([
+          'emailLower', 'leaderId', 'officeId', 'role',
+          'fullName', 'title', 'active', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'emailLower', 'leaderId', 'officeId', 'role',
+          'fullName', 'title', 'active', 'updatedAt'
+        ])
+        && data.emailLower is string && data.emailLower.size() >= 3 && data.emailLower.size() <= 160
+        && data.leaderId is string && isValidId(data.leaderId)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.role in ['admin', 'leader']
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.active is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'emailLower', 'emailSlug', 'leaderId', 'officeId',
+          'role', 'fullName', 'title', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'emailLower', 'emailSlug', 'leaderId', 'officeId',
+          'role', 'fullName', 'title', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.emailLower is string && data.emailLower.size() >= 3 && data.emailLower.size() <= 160
+        && data.emailSlug is string && isValidId(data.emailSlug)
+        && data.leaderId is string && isValidId(data.leaderId)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.role in ['admin', 'leader']
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.active is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAccessRequest(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'emailLower', 'requestedLeaderId', 'displayName',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'emailLower', 'requestedLeaderId', 'displayName',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.emailLower is string && data.emailLower.size() >= 3 && data.emailLower.size() <= 160
+        && data.requestedLeaderId is string && isValidId(data.requestedLeaderId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDirective(data, directiveId) {
+      return data.keys().hasAll([
+          'id', 'title', 'summary', 'scope', 'targetOfficeId', 'targetLeaderId',
+          'sourceType', 'createdByUid', 'createdByEmail', 'createdByName',
+          'createdByOfficeId', 'allowedEmails',
+          'waYear1Shared', 'waYear2Shared', 'waYear3Shared',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'summary', 'scope', 'targetOfficeId', 'targetLeaderId',
+          'sourceType', 'attachmentName', 'attachmentMime', 'attachmentDataUrl',
+          'studioAnnouncementId', 'createdByUid', 'createdByEmail', 'createdByName',
+          'createdByOfficeId', 'allowedEmails',
+          'waYear1Shared', 'waYear1SharedBy', 'waYear1SharedAt', 'waYear1Mode',
+          'waYear2Shared', 'waYear2SharedBy', 'waYear2SharedAt', 'waYear2Mode',
+          'waYear3Shared', 'waYear3SharedBy', 'waYear3SharedAt', 'waYear3Mode',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == directiveId && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() <= 4000
+        && data.scope in ['personal', 'office', 'all']
+        && data.targetOfficeId is string && data.targetOfficeId.size() <= 64
+        && data.targetLeaderId is string && data.targetLeaderId.size() <= 64
+        && data.sourceType in ['uploaded_image', 'uploaded_pdf', 'official_studio', 'text_notice']
+        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 200))
+        && (!('attachmentMime' in data) || (data.attachmentMime is string && data.attachmentMime.size() <= 100))
+        && (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 750000))
+        && (!('studioAnnouncementId' in data) || (data.studioAnnouncementId is string && data.studioAnnouncementId.size() <= 80))
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 120
+        && data.createdByOfficeId is string && data.createdByOfficeId.size() <= 64
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.waYear1Shared is bool
+        && (!('waYear1SharedBy' in data) || (data.waYear1SharedBy is string && data.waYear1SharedBy.size() <= 120))
+        && (!('waYear1SharedAt' in data) || (data.waYear1SharedAt is string && data.waYear1SharedAt.size() <= 60))
+        && (!('waYear1Mode' in data) || data.waYear1Mode in ['system', 'external', ''])
+        && data.waYear2Shared is bool
+        && (!('waYear2SharedBy' in data) || (data.waYear2SharedBy is string && data.waYear2SharedBy.size() <= 120))
+        && (!('waYear2SharedAt' in data) || (data.waYear2SharedAt is string && data.waYear2SharedAt.size() <= 60))
+        && (!('waYear2Mode' in data) || data.waYear2Mode in ['system', 'external', ''])
+        && data.waYear3Shared is bool
+        && (!('waYear3SharedBy' in data) || (data.waYear3SharedBy is string && data.waYear3SharedBy.size() <= 120))
+        && (!('waYear3SharedAt' in data) || (data.waYear3SharedAt is string && data.waYear3SharedAt.size() <= 60))
+        && (!('waYear3Mode' in data) || data.waYear3Mode in ['system', 'external', ''])
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOfficialAnnouncement(data, announcementId) {
+      return data.keys().hasAll([
+          'id', 'officeId', 'officeName', 'themeId', 'dateText', 'title',
+          'blocks', 'signatoryLeaderIds', 'includeStamp', 'includeQr',
+          'createdByUid', 'createdByEmail', 'createdByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'officeId', 'officeName', 'themeId', 'dateText', 'title',
+          'blocks', 'bodyFontFamily', 'bodyLineHeight',
+          'headerBarColors', 'headerBarHeightPx', 'headerBarWidthPct',
+          'signatoryLeaderIds', 'includeStamp', 'includeQr',
+          'stampPlacement', 'stampRotation', 'stampSizePx',
+          'signatureRotation', 'stampOffsetX', 'stampOffsetY',
+          'createdByUid', 'createdByEmail', 'createdByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == announcementId && isValidId(data.id)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.themeId is string && data.themeId.size() >= 2 && data.themeId.size() <= 64
+        && data.dateText is string && data.dateText.size() >= 4 && data.dateText.size() <= 40
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && isBoundedMapList(data.blocks, 120)
+        && (!('bodyFontFamily' in data) || (data.bodyFontFamily is string && data.bodyFontFamily.size() >= 2 && data.bodyFontFamily.size() <= 60))
+        && (!('bodyLineHeight' in data) || ((data.bodyLineHeight is int || data.bodyLineHeight is float) && data.bodyLineHeight >= 1 && data.bodyLineHeight <= 3))
+        && (!('headerBarColors' in data) || (isBoundedStringList(data.headerBarColors, 5) && data.headerBarColors.size() == 5))
+        && (!('headerBarHeightPx' in data) || (data.headerBarHeightPx is int && data.headerBarHeightPx >= 1 && data.headerBarHeightPx <= 12))
+        && (!('headerBarWidthPct' in data) || (data.headerBarWidthPct is int && data.headerBarWidthPct >= 40 && data.headerBarWidthPct <= 100))
+        && isBoundedStringList(data.signatoryLeaderIds, 4)
+        && data.includeStamp is bool
+        && data.includeQr is bool
+        && (!('stampPlacement' in data) || data.stampPlacement in ['beside_signature', 'below_name_center', 'right_margin', 'overlap_right', 'beside_right', 'center_above'])
+        && (!('stampRotation' in data) || (data.stampRotation is int && data.stampRotation >= -360 && data.stampRotation <= 360))
+        && (!('stampSizePx' in data) || (data.stampSizePx is int && data.stampSizePx >= 60 && data.stampSizePx <= 260))
+        && (!('signatureRotation' in data) || (data.signatureRotation is int && data.signatureRotation >= -360 && data.signatureRotation <= 360))
+        && (!('stampOffsetX' in data) || (data.stampOffsetX is int && data.stampOffsetX >= -150 && data.stampOffsetX <= 150))
+        && (!('stampOffsetY' in data) || (data.stampOffsetY is int && data.stampOffsetY >= -150 && data.stampOffsetY <= 150))
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 120
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidActivityLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'officeId', 'monthKey', 'dateKey', 'displayDate',
+          'isNoActivity', 'tukio', 'utekelezaji', 'hatua',
+          'createdByUid', 'createdByEmail', 'createdByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'officeId', 'monthKey', 'dateKey', 'displayDate',
+          'isNoActivity', 'tukio', 'utekelezaji', 'hatua',
+          'createdByUid', 'createdByEmail', 'createdByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == logId && isValidId(data.id)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.monthKey is string && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.displayDate is string && data.displayDate.size() >= 4 && data.displayDate.size() <= 40
+        && data.isNoActivity is bool
+        && data.tukio is string && data.tukio.size() <= 600
+        && data.utekelezaji is string && data.utekelezaji.size() <= 3500
+        && data.hatua is string && data.hatua.size() <= 300
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 120
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMonthlyReport(data, reportId) {
+      return data.keys().hasAll([
+          'id', 'monthKey', 'monthLabelSw', 'officeId', 'officeName',
+          'officeOrder', 'heading', 'rows', 'preparedByLeaders', 'status',
+          'submittedByUid', 'submittedByEmail', 'submittedByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'monthKey', 'monthLabelSw', 'officeId', 'officeName',
+          'officeOrder', 'heading', 'rows', 'preparedByLeaders', 'status',
+          'submittedByUid', 'submittedByEmail', 'submittedByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == reportId && isValidId(data.id)
+        && data.monthKey is string && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.monthLabelSw is string && data.monthLabelSw.size() >= 4 && data.monthLabelSw.size() <= 40
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.officeOrder is int && data.officeOrder >= 1 && data.officeOrder <= 20
+        && data.heading is string && data.heading.size() >= 5 && data.heading.size() <= 300
+        && isBoundedMapList(data.rows, 200)
+        && isBoundedMapList(data.preparedByLeaders, 5)
+        && data.status in ['draft', 'submitted', 'merged']
+        && data.submittedByUid is string && data.submittedByUid.size() <= 128
+        && data.submittedByEmail is string && data.submittedByEmail.size() <= 160
+        && data.submittedByName is string && data.submittedByName.size() >= 2 && data.submittedByName.size() <= 120
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMergedReport(data, monthKey) {
+      return data.keys().hasAll([
+          'id', 'monthKey', 'monthLabelSw', 'heading', 'sections',
+          'preparedByName', 'preparedByTitle', 'mergedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'monthKey', 'monthLabelSw', 'heading', 'sections',
+          'preparedByName', 'preparedByTitle', 'mergedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == monthKey && data.id.matches('^\\d{4}-\\d{2}$')
+        && data.monthKey is string && data.monthKey == monthKey
+        && data.monthLabelSw is string && data.monthLabelSw.size() >= 4 && data.monthLabelSw.size() <= 40
+        && data.heading is string && data.heading.size() >= 5 && data.heading.size() <= 300
+        && isBoundedMapList(data.sections, 15)
+        && data.preparedByName is string && data.preparedByName.size() >= 2 && data.preparedByName.size() <= 120
+        && data.preparedByTitle is string && data.preparedByTitle.size() >= 2 && data.preparedByTitle.size() <= 160
+        && data.mergedByUid is string && data.mergedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCongratsPoster(data, posterId) {
+      return data.keys().hasAll([
+          'id', 'officeId', 'officeName', 'themeId', 'occasionType',
+          'recipientName', 'recipientRole', 'headline', 'message',
+          'createdByUid', 'createdByEmail', 'allowedEmails',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'officeId', 'officeName', 'themeId', 'occasionType',
+          'recipientName', 'recipientRole', 'headline', 'message', 'photoDataUrl',
+          'createdByUid', 'createdByEmail', 'allowedEmails',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == posterId && isValidId(data.id)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.themeId is string && data.themeId.size() >= 2 && data.themeId.size() <= 64
+        && data.occasionType in ['birthday', 'congratulations', 'appreciation']
+        && data.recipientName is string && data.recipientName.size() >= 2 && data.recipientName.size() <= 120
+        && data.recipientRole is string && data.recipientRole.size() <= 140
+        && data.headline is string && data.headline.size() >= 2 && data.headline.size() <= 120
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 1000
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 400000))
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Global institutional branding (Admin-only write, active leaders read)
+    match /settings/branding {
+      allow get: if isActiveLeader();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidBranding(incoming());
+      allow delete: if false;
+    }
+
+    // Admin-only salted delete confirmation password hash
+    match /settings/adminSecurity {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidAdminSecurity(incoming());
+      allow delete: if false;
+    }
+
+    // Scoped office member emails (readable only by Admin or active leaders of that same office)
+    match /officeAccess/{officeId} {
+      allow get: if isValidId(officeId) && isActiveLeader() && (
+        isAdmin() || getAccount().officeId == officeId
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidId(officeId) && isAdmin() && isValidOfficeAccess(incoming(), officeId);
+      allow delete: if isValidId(officeId) && isAdmin();
+    }
+
+    // 8 Official UDOSO-CNMS Offices & Secretariats (public roster metadata)
+    match /offices/{officeId} {
+      allow get: if isValidId(officeId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (isAdmin() || existing().order >= 1);
+      allow create, update: if isValidId(officeId) && isAdmin() && isValidOffice(incoming(), officeId);
+      allow delete: if isValidId(officeId) && isAdmin();
+    }
+
+    // Protected Office Stamps & Contact QR Barcodes (active leaders read; Admin or office's active leader can upload/update stamp)
+    match /officeAssets/{officeId} {
+      allow get: if isValidId(officeId) && isActiveLeader();
+      allow list: if isAdmin();
+      allow create: if isValidId(officeId)
+        && isVerifiedUser()
+        && isValidOfficeAsset(incoming(), officeId)
+        && (
+          isAdmin()
+          || (isActiveLeader() && officeId == getAccount().officeId)
+        );
+      allow update: if isValidId(officeId)
+        && isVerifiedUser()
+        && isValidOfficeAsset(incoming(), officeId)
+        && (
+          isAdmin()
+          || (
+            isActiveLeader()
+            && officeId == getAccount().officeId
+            && incoming().officeId == existing().officeId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stampDataUrl', 'updatedByUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(officeId) && isAdmin();
+    }
+
+    // 13 Leaders Governance Roster (no PII, no signatures)
+    match /leaders/{leaderId} {
+      allow get: if isValidId(leaderId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (isAdmin() || existing().active == true);
+      allow create, update: if isValidId(leaderId) && isAdmin() && isValidLeader(incoming(), leaderId);
+      allow delete: if isValidId(leaderId) && isAdmin();
+
+      // Isolated PII subcollection (strictly Admin or the bound leader)
+      match /private/contact {
+        allow get: if isValidId(leaderId) && (
+          isAdmin()
+          || (isVerifiedUser() && existing().boundUid == request.auth.uid)
+        );
+        allow list: if false;
+        allow create, update: if isValidId(leaderId)
+          && isAdmin()
+          && isValidLeaderPrivateContact(incoming());
+        allow delete: if isValidId(leaderId) && isAdmin();
+      }
+    }
+
+    // Protected Leader Signatures & Profile Photos (active leaders read; Admin or the leader themselves can update their own signature & photo)
+    match /leaderAssets/{leaderId} {
+      allow get: if isValidId(leaderId) && isActiveLeader();
+      allow list: if false;
+      allow create: if isValidId(leaderId)
+        && isVerifiedUser()
+        && isValidLeaderSignatureAsset(incoming(), leaderId)
+        && (
+          isAdmin()
+          || (isActiveLeader() && leaderId == getAccount().leaderId)
+        );
+      allow update: if isValidId(leaderId)
+        && isVerifiedUser()
+        && isValidLeaderSignatureAsset(incoming(), leaderId)
+        && (
+          isAdmin()
+          || (
+            isActiveLeader()
+            && leaderId == getAccount().leaderId
+            && incoming().leaderId == existing().leaderId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['signatureDataUrl', 'photoDataUrl', 'updatedByUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(leaderId) && isAdmin();
+    }
+
+    // Email-to-Leader Directory (strictly Admin-managed; users can only get their own record)
+    match /emailDirectory/{emailSlug} {
+      allow get: if isValidId(emailSlug) && isVerifiedUser() && (
+        isAdmin()
+        || resource == null
+        || existing().emailLower == userEmail()
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidId(emailSlug)
+        && isAdmin()
+        && isValidEmailBinding(incoming());
+      allow delete: if isValidId(emailSlug) && isAdmin();
+    }
+
+    // Authenticated User Accounts (must match verified EmailBinding or bootstrap Admin)
+    match /userAccounts/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (isAdmin() || request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && isValidUserAccount(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().emailLower == userEmail()
+        && (
+          (isBootstrapAdmin() && incoming().role == 'admin' && incoming().active == true)
+          || (
+            exists(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug))
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.emailLower == userEmail()
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.leaderId == incoming().leaderId
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.officeId == incoming().officeId
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.role == incoming().role
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.active == incoming().active
+          )
+        );
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidUserAccount(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == uid
+            && incoming().emailLower == userEmail()
+            && exists(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug))
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.emailLower == userEmail()
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.leaderId == incoming().leaderId
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.officeId == incoming().officeId
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.role == incoming().role
+            && get(/databases/$(database)/documents/emailDirectory/$(incoming().emailSlug)).data.active == incoming().active
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Access Requests from newly signed-in Google users awaiting Admin email binding
+    match /accessRequests/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (isAdmin() || request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && isValidAccessRequest(incoming(), uid)
+        && incoming().emailLower == userEmail()
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/leaders/$(incoming().requestedLeaderId));
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidAccessRequest(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().emailLower == userEmail()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['requestedLeaderId', 'displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == uid));
+    }
+
+    // Scoped Directives & Announcements + WhatsApp CR Anti-Duplication Lock
+    match /directives/{directiveId} {
+      allow get: if isValidId(directiveId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(directiveId)
+        && isActiveLeader()
+        && isValidDirective(incoming(), directiveId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().createdByOfficeId == getAccount().officeId);
+      allow update: if isValidId(directiveId)
+        && isActiveLeader()
+        && isValidDirective(incoming(), directiveId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && (
+          isAdmin()
+          || (
+            // Action 1: Creator updates title, summary, or attachment
+            (
+              existing().createdByUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'summary', 'scope', 'targetOfficeId', 'targetLeaderId',
+                'attachmentName', 'attachmentMime', 'attachmentDataUrl',
+                'allowedEmails', 'updatedAt'
+              ])
+            )
+            ||
+            // Action 2: Anti-duplication WhatsApp CR group share lock (strictly one-way false -> true)
+            (
+              isDocAccessAllowed(existing())
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'waYear1Shared', 'waYear1SharedBy', 'waYear1SharedAt', 'waYear1Mode',
+                'waYear2Shared', 'waYear2SharedBy', 'waYear2SharedAt', 'waYear2Mode',
+                'waYear3Shared', 'waYear3SharedBy', 'waYear3SharedAt', 'waYear3Mode',
+                'updatedAt'
+              ])
+              && (
+                !existing().waYear1Shared
+                ? (!incoming().waYear1Shared || (incoming().waYear1SharedBy.size() >= 2 && incoming().waYear1SharedAt.size() >= 4 && incoming().waYear1Mode in ['system', 'external']))
+                : (incoming().waYear1Shared == true && incoming().waYear1SharedBy == existing().waYear1SharedBy && incoming().waYear1SharedAt == existing().waYear1SharedAt && incoming().waYear1Mode == existing().waYear1Mode)
+              )
+              && (
+                !existing().waYear2Shared
+                ? (!incoming().waYear2Shared || (incoming().waYear2SharedBy.size() >= 2 && incoming().waYear2SharedAt.size() >= 4 && incoming().waYear2Mode in ['system', 'external']))
+                : (incoming().waYear2Shared == true && incoming().waYear2SharedBy == existing().waYear2SharedBy && incoming().waYear2SharedAt == existing().waYear2SharedAt && incoming().waYear2Mode == existing().waYear2Mode)
+              )
+              && (
+                !existing().waYear3Shared
+                ? (!incoming().waYear3Shared || (incoming().waYear3SharedBy.size() >= 2 && incoming().waYear3SharedAt.size() >= 4 && incoming().waYear3Mode in ['system', 'external']))
+                : (incoming().waYear3Shared == true && incoming().waYear3SharedBy == existing().waYear3SharedBy && incoming().waYear3SharedAt == existing().waYear3SharedAt && incoming().waYear3Mode == existing().waYear3Mode)
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(directiveId) && isAdmin();
+    }
+
+    // Official Formatted Announcements (Studio)
+    match /officialAnnouncements/{announcementId} {
+      allow get: if isValidId(announcementId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(announcementId)
+        && isActiveLeader()
+        && isValidOfficialAnnouncement(incoming(), announcementId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().officeId == getAccount().officeId);
+      allow update: if isValidId(announcementId)
+        && isActiveLeader()
+        && isValidOfficialAnnouncement(incoming(), announcementId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && (
+          isAdmin()
+          || (
+            existing().officeId == getAccount().officeId
+            && incoming().officeId == existing().officeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'themeId', 'dateText', 'title', 'blocks',
+              'bodyFontFamily', 'bodyLineHeight',
+              'headerBarColors', 'headerBarHeightPx', 'headerBarWidthPct',
+              'signatoryLeaderIds', 'includeStamp', 'includeQr',
+              'stampPlacement', 'stampRotation', 'stampSizePx',
+              'signatureRotation', 'stampOffsetX', 'stampOffsetY',
+              'allowedEmails', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // Daily Activity Logs (Secretariat & Office scoped; locked after monthly report submission)
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(logId)
+        && isActiveLeader()
+        && isValidActivityLog(incoming(), logId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().officeId == getAccount().officeId
+            && isMonthReportUnlocked(incoming().monthKey, incoming().officeId)
+          )
+        );
+      allow update: if isValidId(logId)
+        && isActiveLeader()
+        && isValidActivityLog(incoming(), logId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && (
+          isAdmin()
+          || (
+            existing().officeId == getAccount().officeId
+            && incoming().officeId == existing().officeId
+            && isMonthReportUnlocked(existing().monthKey, existing().officeId)
+            && isMonthReportUnlocked(incoming().monthKey, incoming().officeId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'monthKey', 'dateKey', 'displayDate', 'isNoActivity',
+              'tukio', 'utekelezaji', 'hatua', 'allowedEmails', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // Submitted Monthly Reports (per Secretariat/Office; immutable for non-admins once submitted/merged)
+    match /monthlyReports/{reportId} {
+      allow get: if isValidId(reportId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(reportId)
+        && isActiveLeader()
+        && isValidMonthlyReport(incoming(), reportId)
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().submittedByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && (isAdmin() || (incoming().officeId == getAccount().officeId && incoming().status in ['draft', 'submitted']));
+      allow update: if isValidId(reportId)
+        && isActiveLeader()
+        && isValidMonthlyReport(incoming(), reportId)
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            existing().status == 'draft'
+            && existing().officeId == getAccount().officeId
+            && incoming().officeId == existing().officeId
+            && incoming().status in ['draft', 'submitted']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'heading', 'rows', 'preparedByLeaders', 'status',
+              'submittedByUid', 'submittedByEmail', 'submittedByName',
+              'allowedEmails', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // Unified Merged Reports (Katibu Mkuu Mtendaji / Admin only)
+    match /mergedReports/{monthKey} {
+      allow get: if isValidId(monthKey) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(monthKey)
+        && isAdmin()
+        && isValidMergedReport(incoming(), monthKey)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(monthKey)
+        && isAdmin()
+        && isValidMergedReport(incoming(), monthKey)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(monthKey) && isAdmin();
+    }
+
+    // Congratulatory & Birthday Posters
+    match /congratsPosters/{posterId} {
+      allow get: if isValidId(posterId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(posterId)
+        && isActiveLeader()
+        && isValidCongratsPoster(incoming(), posterId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().officeId == getAccount().officeId);
+      allow update: if isValidId(posterId)
+        && isActiveLeader()
+        && isValidCongratsPoster(incoming(), posterId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && (
+          isAdmin()
+          || (
+            existing().officeId == getAccount().officeId
+            && incoming().officeId == existing().officeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'themeId', 'occasionType', 'recipientName', 'recipientRole',
+              'headline', 'message', 'photoDataUrl', 'allowedEmails', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(posterId) && isAdmin();
+    }
+  }
+}

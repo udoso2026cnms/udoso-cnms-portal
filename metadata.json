@@ -1,0 +1,8 @@
+{
+  "name": "Remix UDOSO-CNMS Leadership Portal",
+  "description": "Mfumo rasmi wa uongozi wa Serikali ya Wanafunzi UDOSO-CNMS (Chuo Kikuu cha Dodoma) kwa matangazo, ripoti za mwezi, na pongezi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
