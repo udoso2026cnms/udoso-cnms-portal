@@ -43,7 +43,7 @@ import {
   processInkAssetToTransparentPng,
   type InkStyle,
 } from '../lib/imageUtils';
-import { buildGavanaContactsQrText, generateQrDataUrl } from '../lib/qrContacts';
+import { buildOfficeContactsQrText, generateQrDataUrl } from '../lib/qrContacts';
 import type { AccessRequest, LeaderPrivateContact } from '../types/udoso';
 import { AdminArchiveManager } from './AdminArchiveManager';
 import { UdomEmblem, UdosoEmblem } from './InstitutionalEmblems';
@@ -162,25 +162,29 @@ export const AdminVaultView: React.FC = () => {
     );
   }
 
-  const regenerateGavanaContactsQr = async (
+  const regenerateOfficeContactsQr = async (
+    officeId: string,
     updatedContacts: Record<string, LeaderPrivateContact>,
   ) => {
     if (!firebaseUser) return;
-    const qrText = buildGavanaContactsQrText(
+    const targetOffice = offices.find((o) => o.id === officeId);
+    if (!targetOffice) return;
+    const qrText = buildOfficeContactsQrText(
+      targetOffice,
       leaders,
       updatedContacts,
       branding.academicYear,
     );
     const qrDataUrl = await generateQrDataUrl(qrText);
-    const existingAsset = officeAssets['ofisi_ya_gavana'];
-    await setDoc(doc(db, 'officeAssets', 'ofisi_ya_gavana'), {
-      officeId: 'ofisi_ya_gavana',
+    const existingAsset = officeAssets[officeId];
+    await setDoc(doc(db, 'officeAssets', officeId), {
+      officeId,
       stampDataUrl: existingAsset?.stampDataUrl || '',
       qrBarcodeDataUrl: qrDataUrl,
       updatedByUid: firebaseUser.uid,
       updatedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'offices', 'ofisi_ya_gavana'), {
+    await updateDoc(doc(db, 'offices', officeId), {
       qrContactText: qrText.slice(0, 300),
       updatedAt: serverTimestamp(),
     }).catch(() => {});
@@ -365,11 +369,9 @@ export const AdminVaultView: React.FC = () => {
 
       await syncOfficeAccessDoc(leader.officeId);
 
-      // Automatically refresh the Ofisi ya Gavana CNMS QR code when top-3 office contacts change
-      if (leader.officeId === 'ofisi_ya_gavana') {
-        await regenerateGavanaContactsQr(nextContacts);
-        await refreshAssets();
-      }
+      // Automatically refresh the office contact QR code when any leader's contacts change
+      await regenerateOfficeContactsQr(leader.officeId, nextContacts);
+      await refreshAssets();
 
       setStatusMessage(
         cleanEmail
@@ -437,10 +439,12 @@ export const AdminVaultView: React.FC = () => {
     setSavingOfficeId(officeId);
     setErrorMessage(null);
     try {
-      const text =
-        officeId === 'ofisi_ya_gavana'
-          ? buildGavanaContactsQrText(leaders, privateContacts, branding.academicYear)
-          : office.qrContactText || `UDOSO CNMS - ${office.name}`;
+      const text = buildOfficeContactsQrText(
+        office,
+        leaders,
+        privateContacts,
+        branding.academicYear,
+      );
       const qrDataUrl = await generateQrDataUrl(text);
       const existingAsset = officeAssets[officeId];
       await setDoc(doc(db, 'officeAssets', officeId), {

@@ -1,0 +1,6 @@
+{
+  "firestore": {
+    "database": "ai-studio-remixudosocnmsle-28586dde-0227-4738-95ef-debc6c640c17",
+    "rules": "firestore.rules"
+  }
+}

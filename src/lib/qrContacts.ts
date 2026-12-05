@@ -33,6 +33,37 @@ export function buildGavanaContactsQrText(
   ].join('\n');
 }
 
+export function buildOfficeContactsQrText(
+  office: { id: string; name: string; qrContactText?: string },
+  leaders: LeaderProfile[],
+  privateContacts: Record<string, LeaderPrivateContact>,
+  academicYear = '2026/2027',
+): string {
+  if (office.id === 'ofisi_ya_gavana') {
+    return buildGavanaContactsQrText(leaders, privateContacts, academicYear);
+  }
+  const officeLeaders = leaders
+    .filter((l) => l.officeId === office.id && l.active)
+    .sort((a, b) => a.order - b.order);
+  const leaderLines = officeLeaders.map((l) => {
+    const phone = privateContacts[l.id]?.phone?.trim();
+    const email = privateContacts[l.id]?.email?.trim();
+    const parts = [`${l.title}: ${l.fullName}`];
+    if (phone) parts.push(`Simu: ${phone}`);
+    if (email) parts.push(`Email: ${email}`);
+    return parts.join(' - ');
+  });
+  if (leaderLines.length === 0 && office.qrContactText) {
+    return office.qrContactText;
+  }
+  return [
+    `${office.name} - UDOSO ${academicYear}`,
+    'Chuo Kikuu cha Dodoma (CNMS)',
+    ...leaderLines,
+    'Barua Pepe: udoso@udom.ac.tz',
+  ].join('\n');
+}
+
 export async function generateQrDataUrl(text: string): Promise<string> {
   return QRCode.toDataURL(text, {
     width: 300,

@@ -19,7 +19,7 @@ import {
 } from '../data/historicalReports2026';
 import type { EmailBinding, OfficeId, ReportSignatoryInfo } from '../types/udoso';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { buildGavanaContactsQrText, generateQrDataUrl } from './qrContacts';
+import { buildOfficeContactsQrText, generateQrDataUrl } from './qrContacts';
 
 interface BatchOp {
   ref: ReturnType<typeof doc>;
@@ -88,39 +88,73 @@ export async function migrateOfficeNamesToCnms(): Promise<void> {
 
 export async function ensureGavanaQrAsset(adminUid: string): Promise<void> {
   try {
-    const assetRef = doc(db, 'officeAssets', 'ofisi_ya_gavana');
-    const assetSnap = await getDoc(assetRef);
-    const existingAsset = assetSnap.exists() ? assetSnap.data() : null;
-    if (existingAsset?.qrBarcodeDataUrl) return;
+    const assetSnaps = await Promise.all(
+      INITIAL_OFFICES.map((o) => getDoc(doc(db, 'officeAssets', o.id)).catch(() => null)),
+    );
+    const missingOffices = INITIAL_OFFICES.filter((_, idx) => {
+      const snap = assetSnaps[idx];
+      return !snap || !snap.exists() || !snap.data()?.qrBarcodeDataUrl;
+    });
+
+    if (missingOffices.length === 0) return;
 
     const contacts: Record<string, { email: string; phone: string }> = {};
-    for (const id of ['paul_mashini', 'judemarry_methodius', 'michael_jibulika']) {
-      const cSnap = await getDoc(doc(db, 'leaders', id, 'private', 'contact')).catch(() => null);
-      if (cSnap && cSnap.exists()) {
-        const d = cSnap.data();
-        contacts[id] = { email: String(d.email || ''), phone: String(d.phone || '') };
-      }
+    for (const item of INITIAL_LEADERS) {
+      contacts[item.id] = {
+        email: item.defaultEmail || '',
+        phone: item.defaultPhone || '',
+      };
     }
 
-    const leaderProfiles = INITIAL_LEADERS.map(({ defaultEmail: _e, defaultPhone: _p, ...rest }) => rest);
-    const qrText = buildGavanaContactsQrText(leaderProfiles, contacts, '2026/2027');
-    const qrDataUrl = await generateQrDataUrl(qrText);
-
-    const batch = writeBatch(db);
-    batch.set(
-      assetRef,
-      {
-        officeId: 'ofisi_ya_gavana',
-        stampDataUrl: (existingAsset?.stampDataUrl as string) || '',
-        qrBarcodeDataUrl: qrDataUrl,
-        updatedByUid: adminUid,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
+    await Promise.all(
+      INITIAL_LEADERS.map(async (item) => {
+        const cSnap = await getDoc(doc(db, 'leaders', item.id, 'private', 'contact')).catch(
+          () => null,
+        );
+        if (cSnap && cSnap.exists()) {
+          const d = cSnap.data();
+          contacts[item.id] = {
+            email: String(d.email || contacts[item.id].email || ''),
+            phone: String(d.phone || contacts[item.id].phone || ''),
+          };
+        }
+      }),
     );
+
+    const leaderProfiles = INITIAL_LEADERS.map(
+      ({ defaultEmail: _e, defaultPhone: _p, ...rest }) => rest,
+    );
+    const batch = writeBatch(db);
+
+    for (const office of missingOffices) {
+      const idx = INITIAL_OFFICES.findIndex((o) => o.id === office.id);
+      const existingSnap = assetSnaps[idx];
+      const existingAsset =
+        existingSnap && existingSnap.exists() ? existingSnap.data() : null;
+      const qrText = buildOfficeContactsQrText(
+        office,
+        leaderProfiles,
+        contacts,
+        '2026/2027',
+      );
+      const qrDataUrl = await generateQrDataUrl(qrText);
+
+      batch.set(
+        doc(db, 'officeAssets', office.id),
+        {
+          officeId: office.id,
+          stampDataUrl: (existingAsset?.stampDataUrl as string) || '',
+          qrBarcodeDataUrl: qrDataUrl,
+          updatedByUid: adminUid,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    }
+
     await batch.commit();
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'officeAssets/ofisi_ya_gavana');
+    handleFirestoreError(err, OperationType.WRITE, 'officeAssets');
   }
 }
 
