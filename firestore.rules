@@ -89,6 +89,22 @@ service cloud.firestore {
       );
     }
 
+    function isMonthReportUnlocked(monthKey, officeId) {
+      return !exists(/databases/$(database)/documents/monthlyReports/$(monthKey + '__' + officeId))
+        || get(/databases/$(database)/documents/monthlyReports/$(monthKey + '__' + officeId)).data.status == 'draft';
+    }
+
+    function isBeforeReportDeadline(monthKey) {
+      return !exists(/databases/$(database)/documents/reportSettings/$(monthKey))
+        || (
+          get(/databases/$(database)/documents/reportSettings/$(monthKey)).data.isForceClosed != true
+          && (
+            !('deadlineTimestamp' in get(/databases/$(database)/documents/reportSettings/$(monthKey)).data)
+            || request.time <= get(/databases/$(database)/documents/reportSettings/$(monthKey)).data.deadlineTimestamp
+          )
+        );
+    }
+
     // ------------------------------------------------------------------
     // Entity Validation Blueprints
     // ------------------------------------------------------------------
@@ -100,7 +116,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'udomLogoDataUrl', 'udosoLogoDataUrl',
           'footerLine1', 'footerLine2', 'footerContact',
-          'academicYear', 'headerBarColors', 'headerBarHeightPx',
+          'academicYear', 'publicPortalUrl', 'headerBarColors', 'headerBarHeightPx',
           'headerBarWidthPct', 'updatedByUid', 'updatedAt'
         ])
         && (!('udomLogoDataUrl' in data) || (data.udomLogoDataUrl is string && data.udomLogoDataUrl.size() <= 250000))
@@ -109,6 +125,7 @@ service cloud.firestore {
         && data.footerLine2 is string && data.footerLine2.size() <= 200
         && data.footerContact is string && data.footerContact.size() <= 200
         && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30
+        && (!('publicPortalUrl' in data) || (data.publicPortalUrl is string && data.publicPortalUrl.size() <= 260))
         && (!('headerBarColors' in data) || (isBoundedStringList(data.headerBarColors, 5) && data.headerBarColors.size() == 5))
         && (!('headerBarHeightPx' in data) || (data.headerBarHeightPx is int && data.headerBarHeightPx >= 1 && data.headerBarHeightPx <= 12))
         && (!('headerBarWidthPct' in data) || (data.headerBarWidthPct is int && data.headerBarWidthPct >= 40 && data.headerBarWidthPct <= 100))
@@ -125,17 +142,50 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidWhatsAppGroups(data) {
+      return data.keys().hasAll([
+          'year1Name', 'year1Url', 'year2Name', 'year2Url',
+          'year3Name', 'year3Url', 'extraGroups', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'year1Name', 'year1Url', 'year2Name', 'year2Url',
+          'year3Name', 'year3Url', 'extraGroups', 'updatedByUid', 'updatedAt'
+        ])
+        && data.year1Name is string && data.year1Name.size() <= 100
+        && data.year1Url is string && data.year1Url.size() <= 300
+        && data.year2Name is string && data.year2Name.size() <= 100
+        && data.year2Url is string && data.year2Url.size() <= 300
+        && data.year3Name is string && data.year3Name.size() <= 100
+        && data.year3Url is string && data.year3Url.size() <= 300
+        && isBoundedMapList(data.extraGroups, 6)
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReportSettings(data, monthKey) {
+      return data.keys().hasAll([
+          'monthKey', 'trackingStartDate', 'deadlineIso',
+          'isForceClosed', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'monthKey', 'trackingStartDate', 'deadlineIso', 'deadlineTimestamp',
+          'isForceClosed', 'updatedByUid', 'updatedAt'
+        ])
+        && data.monthKey is string && data.monthKey == monthKey && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.trackingStartDate is string && (data.trackingStartDate == '' || data.trackingStartDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && data.deadlineIso is string && data.deadlineIso.size() <= 40
+        && (!('deadlineTimestamp' in data) || data.deadlineTimestamp is timestamp)
+        && data.isForceClosed is bool
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
     function isValidOfficeAccess(data, officeId) {
       return data.keys().hasAll(['officeId', 'memberEmails', 'updatedAt'])
         && data.keys().hasOnly(['officeId', 'memberEmails', 'updatedAt'])
         && data.officeId is string && data.officeId == officeId && isValidId(data.officeId)
         && isBoundedStringList(data.memberEmails, 20)
         && data.updatedAt == request.time;
-    }
-
-    function isMonthReportUnlocked(monthKey, officeId) {
-      return !exists(/databases/$(database)/documents/monthlyReports/$(monthKey + '__' + officeId))
-        || get(/databases/$(database)/documents/monthlyReports/$(monthKey + '__' + officeId)).data.status == 'draft';
     }
 
     function isValidOffice(data, officeId) {
@@ -271,6 +321,7 @@ service cloud.firestore {
           'waYear1Shared', 'waYear1SharedBy', 'waYear1SharedAt', 'waYear1Mode',
           'waYear2Shared', 'waYear2SharedBy', 'waYear2SharedAt', 'waYear2Mode',
           'waYear3Shared', 'waYear3SharedBy', 'waYear3SharedAt', 'waYear3Mode',
+          'waExtraSharedIds',
           'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == directiveId && isValidId(data.id)
@@ -301,6 +352,7 @@ service cloud.firestore {
         && (!('waYear3SharedBy' in data) || (data.waYear3SharedBy is string && data.waYear3SharedBy.size() <= 120))
         && (!('waYear3SharedAt' in data) || (data.waYear3SharedAt is string && data.waYear3SharedAt.size() <= 60))
         && (!('waYear3Mode' in data) || data.waYear3Mode in ['system', 'external', ''])
+        && (!('waExtraSharedIds' in data) || isBoundedStringList(data.waExtraSharedIds, 10))
         && data.updatedAt == request.time;
     }
 
@@ -459,6 +511,201 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidMeeting(data, meetingId) {
+      return data.keys().hasAll([
+          'id', 'officeId', 'officeName', 'title', 'description',
+          'venue', 'meetingDate', 'meetingTime', 'audienceType',
+          'targetStudentYear', 'attendeesLabel', 'agendas',
+          'expectedRowsCount', 'status', 'createdByUid',
+          'createdByEmail', 'createdByName', 'allowedEmails',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'officeId', 'officeName', 'title', 'description',
+          'venue', 'meetingDate', 'meetingTime', 'audienceType',
+          'targetStudentYear', 'attendeesLabel', 'agendas',
+          'expectedRowsCount', 'status', 'createdByUid',
+          'createdByEmail', 'createdByName', 'allowedEmails',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == meetingId && isValidId(data.id)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 3000
+        && data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 200
+        && data.meetingDate is string && data.meetingDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.meetingTime is string && data.meetingTime.size() >= 2 && data.meetingTime.size() <= 60
+        && data.audienceType in ['leaders', 'students', 'mixed']
+        && data.targetStudentYear in ['all', '1', '2', '3', '4']
+        && data.attendeesLabel is string && data.attendeesLabel.size() >= 2 && data.attendeesLabel.size() <= 300
+        && isBoundedStringList(data.agendas, 25)
+        && data.expectedRowsCount is int && data.expectedRowsCount >= 5 && data.expectedRowsCount <= 250
+        && data.status in ['upcoming', 'live', 'completed', 'cancelled']
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 120
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicMeeting(data, meetingId) {
+      return data.keys().hasAll([
+          'id', 'officeId', 'officeName', 'organizerName', 'title',
+          'description', 'venue', 'meetingDate', 'meetingTime',
+          'audienceType', 'targetStudentYear', 'attendeesLabel',
+          'agendas', 'status', 'academicYear', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'officeId', 'officeName', 'organizerName', 'title',
+          'description', 'venue', 'meetingDate', 'meetingTime',
+          'audienceType', 'targetStudentYear', 'attendeesLabel',
+          'agendas', 'status', 'academicYear', 'updatedAt'
+        ])
+        && data.id is string && data.id == meetingId && isValidId(data.id)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.organizerName is string && data.organizerName.size() >= 2 && data.organizerName.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 3000
+        && data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 200
+        && data.meetingDate is string && data.meetingDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.meetingTime is string && data.meetingTime.size() >= 2 && data.meetingTime.size() <= 60
+        && data.audienceType in ['leaders', 'students', 'mixed']
+        && data.targetStudentYear in ['all', '1', '2', '3', '4']
+        && data.attendeesLabel is string && data.attendeesLabel.size() >= 2 && data.attendeesLabel.size() <= 300
+        && isBoundedStringList(data.agendas, 25)
+        && data.status in ['upcoming', 'live', 'completed', 'cancelled']
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMeetingResponse(data, meetingId, responseId) {
+      return data.keys().hasAll([
+          'id', 'meetingId', 'officeId', 'rsvpStatus', 'attendeeType',
+          'fullName', 'phone', 'leaderTitle', 'program', 'studyYear',
+          'regNo', 'reason', 'reviewStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'meetingId', 'officeId', 'rsvpStatus', 'attendeeType',
+          'fullName', 'phone', 'leaderTitle', 'program', 'studyYear',
+          'regNo', 'reason', 'reviewStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == responseId && isValidId(data.id)
+        && data.meetingId is string && data.meetingId == meetingId
+        && data.officeId is string && isValidId(data.officeId)
+        && data.rsvpStatus in ['attending', 'excused']
+        && data.attendeeType in ['leader', 'student']
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
+        && data.leaderTitle is string && data.leaderTitle.size() <= 140
+        && data.program is string && data.program.size() <= 140
+        && data.studyYear is string && data.studyYear.size() <= 40
+        && data.regNo is string && data.regNo.size() <= 60
+        && data.reason is string && data.reason.size() <= 1200
+        && data.reviewStatus in ['pending', 'noted', 'approved', 'declined']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicPresentationState(data, meetingId) {
+      return data.keys().hasAll([
+          'meetingId', 'officeId', 'officeName', 'title', 'presenterName',
+          'sourceMode', 'themeId', 'slideCount', 'isLive',
+          'currentSlideIndex', 'visiblePointCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'meetingId', 'officeId', 'officeName', 'title', 'presenterName',
+          'sourceMode', 'themeId', 'transitionEffect', 'dimPreviousPoints',
+          'slideCount', 'isLive',
+          'currentSlideIndex', 'visiblePointCount', 'updatedAt'
+        ])
+        && data.meetingId is string && data.meetingId == meetingId && isValidId(data.meetingId)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.presenterName is string && data.presenterName.size() >= 1 && data.presenterName.size() <= 120
+        && data.sourceMode in ['builder', 'pptx', 'images']
+        && data.themeId in ['navy', 'slate', 'emerald', 'crimson', 'clean']
+        && (!('transitionEffect' in data) || data.transitionEffect in ['fade', 'drop', 'slide_up', 'slide_right', 'zoom', 'blur_dissolve'])
+        && (!('dimPreviousPoints' in data) || data.dimPreviousPoints is bool)
+        && data.slideCount is int && data.slideCount >= 0 && data.slideCount <= 60
+        && data.isLive is bool
+        && data.currentSlideIndex is int && data.currentSlideIndex >= 0 && data.currentSlideIndex <= 60
+        && data.visiblePointCount is int && data.visiblePointCount >= 0 && data.visiblePointCount <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPresentationSlide(data, meetingId, slideId) {
+      return data.keys().hasAll([
+          'id', 'index', 'meetingId', 'title', 'points', 'layout', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'index', 'meetingId', 'title', 'subtitle',
+          'points', 'imageDataUrl', 'layout', 'transitionEffect', 'updatedAt'
+        ])
+        && data.id is string && data.id == slideId && isValidId(data.id)
+        && data.index is int && data.index >= 0 && data.index <= 60
+        && data.meetingId is string && data.meetingId == meetingId
+        && data.title is string && data.title.size() <= 250
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 300))
+        && isBoundedStringList(data.points, 30)
+        && (!('imageDataUrl' in data) || (data.imageDataUrl is string && data.imageDataUrl.size() <= 450000))
+        && data.layout in ['bullets', 'title_cover', 'image_focus', 'split', 'thank_you']
+        && (!('transitionEffect' in data) || data.transitionEffect in ['fade', 'drop', 'slide_up', 'slide_right', 'zoom', 'blur_dissolve'])
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPresenterSlide(data, meetingId, slideId) {
+      return data.keys().hasAll([
+          'id', 'index', 'meetingId', 'officeId', 'title',
+          'points', 'privatePoints', 'notes', 'isSlideHidden', 'layout', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'index', 'meetingId', 'officeId', 'title', 'subtitle',
+          'points', 'privatePoints', 'notes', 'isSlideHidden',
+          'imageDataUrl', 'layout', 'transitionEffect', 'updatedAt'
+        ])
+        && data.id is string && data.id == slideId && isValidId(data.id)
+        && data.index is int && data.index >= 0 && data.index <= 60
+        && data.meetingId is string && data.meetingId == meetingId
+        && data.officeId is string && isValidId(data.officeId)
+        && data.title is string && data.title.size() <= 250
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 300))
+        && isBoundedStringList(data.points, 30)
+        && isBoundedStringList(data.privatePoints, 30)
+        && data.notes is string && data.notes.size() <= 1500
+        && data.isSlideHidden is bool
+        && (!('imageDataUrl' in data) || (data.imageDataUrl is string && data.imageDataUrl.size() <= 450000))
+        && data.layout in ['bullets', 'title_cover', 'image_focus', 'split', 'thank_you']
+        && (!('transitionEffect' in data) || data.transitionEffect in ['fade', 'drop', 'slide_up', 'slide_right', 'zoom', 'blur_dissolve'])
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPresentationViewer(data, meetingId, viewerId) {
+      return data.keys().hasAll([
+          'id', 'meetingId', 'officeId', 'attendeeType', 'fullName',
+          'phone', 'leaderTitle', 'program', 'studyYear', 'regNo',
+          'joinedAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'meetingId', 'officeId', 'attendeeType', 'fullName',
+          'phone', 'leaderTitle', 'program', 'studyYear', 'regNo',
+          'joinedAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == viewerId && isValidId(data.id)
+        && data.meetingId is string && data.meetingId == meetingId
+        && data.officeId is string && isValidId(data.officeId)
+        && data.attendeeType in ['leader', 'student']
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
+        && data.leaderTitle is string && data.leaderTitle.size() <= 140
+        && data.program is string && data.program.size() <= 140
+        && data.studyYear is string && data.studyYear.size() <= 40
+        && data.regNo is string && data.regNo.size() <= 60
+        && data.joinedAtLabel is string && data.joinedAtLabel.size() <= 40
+        && data.createdAt == request.time;
+    }
+
     // ------------------------------------------------------------------
     // Collection Rules
     // ------------------------------------------------------------------
@@ -483,6 +730,21 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isAdmin() && isValidAdminSecurity(incoming());
       allow delete: if false;
+    }
+
+    // Official WhatsApp CR / Group Invite Links (Admin-only write, active leaders read)
+    match /settings/whatsappGroups {
+      allow get: if isActiveLeader();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidWhatsAppGroups(incoming());
+      allow delete: if false;
+    }
+
+    // Monthly Report Deadlines & Tracking Start Date (Admin-only write, active leaders read)
+    match /reportSettings/{monthKey} {
+      allow get, list: if isValidId(monthKey) && isActiveLeader();
+      allow create, update: if isValidId(monthKey) && isAdmin() && isValidReportSettings(incoming(), monthKey);
+      allow delete: if isValidId(monthKey) && isAdmin();
     }
 
     // Scoped office member emails (readable only by Admin or active leaders of that same office)
@@ -697,7 +959,7 @@ service cloud.firestore {
                 'waYear1Shared', 'waYear1SharedBy', 'waYear1SharedAt', 'waYear1Mode',
                 'waYear2Shared', 'waYear2SharedBy', 'waYear2SharedAt', 'waYear2Mode',
                 'waYear3Shared', 'waYear3SharedBy', 'waYear3SharedAt', 'waYear3Mode',
-                'updatedAt'
+                'waExtraSharedIds', 'updatedAt'
               ])
               && (
                 !existing().waYear1Shared
@@ -713,6 +975,10 @@ service cloud.firestore {
                 !existing().waYear3Shared
                 ? (!incoming().waYear3Shared || (incoming().waYear3SharedBy.size() >= 2 && incoming().waYear3SharedAt.size() >= 4 && incoming().waYear3Mode in ['system', 'external']))
                 : (incoming().waYear3Shared == true && incoming().waYear3SharedBy == existing().waYear3SharedBy && incoming().waYear3SharedAt == existing().waYear3SharedAt && incoming().waYear3Mode == existing().waYear3Mode)
+              )
+              && (
+                !('waExtraSharedIds' in existing())
+                || ('waExtraSharedIds' in incoming() && incoming().waExtraSharedIds.hasAll(existing().waExtraSharedIds))
               )
             )
           )
@@ -756,7 +1022,7 @@ service cloud.firestore {
       allow delete: if isValidId(announcementId) && isAdmin();
     }
 
-    // Daily Activity Logs (Secretariat & Office scoped; locked after monthly report submission)
+    // Daily Activity Logs (Secretariat & Office scoped; locked after submission or deadline)
     match /activityLogs/{logId} {
       allow get: if isValidId(logId) && isDocAccessAllowed(existing());
       allow list: if isListAccessAllowed(existing());
@@ -771,6 +1037,7 @@ service cloud.firestore {
           || (
             incoming().officeId == getAccount().officeId
             && isMonthReportUnlocked(incoming().monthKey, incoming().officeId)
+            && isBeforeReportDeadline(incoming().monthKey)
           )
         );
       allow update: if isValidId(logId)
@@ -786,6 +1053,8 @@ service cloud.firestore {
             && incoming().officeId == existing().officeId
             && isMonthReportUnlocked(existing().monthKey, existing().officeId)
             && isMonthReportUnlocked(incoming().monthKey, incoming().officeId)
+            && isBeforeReportDeadline(existing().monthKey)
+            && isBeforeReportDeadline(incoming().monthKey)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'monthKey', 'dateKey', 'displayDate', 'isNoActivity',
               'tukio', 'utekelezaji', 'hatua', 'allowedEmails', 'updatedAt'
@@ -795,7 +1064,7 @@ service cloud.firestore {
       allow delete: if isValidId(logId) && isAdmin();
     }
 
-    // Submitted Monthly Reports (per Secretariat/Office; immutable for non-admins once submitted/merged)
+    // Submitted Monthly Reports (per Secretariat/Office; immutable for non-admins once submitted/merged/past deadline)
     match /monthlyReports/{reportId} {
       allow get: if isValidId(reportId) && isDocAccessAllowed(existing());
       allow list: if isListAccessAllowed(existing());
@@ -805,7 +1074,14 @@ service cloud.firestore {
         && incoming().submittedByUid == request.auth.uid
         && incoming().submittedByEmail == userEmail()
         && incoming().createdAt == request.time
-        && (isAdmin() || (incoming().officeId == getAccount().officeId && incoming().status in ['draft', 'submitted']));
+        && (
+          isAdmin()
+          || (
+            incoming().officeId == getAccount().officeId
+            && incoming().status in ['draft', 'submitted']
+            && isBeforeReportDeadline(incoming().monthKey)
+          )
+        );
       allow update: if isValidId(reportId)
         && isActiveLeader()
         && isValidMonthlyReport(incoming(), reportId)
@@ -817,6 +1093,7 @@ service cloud.firestore {
             && existing().officeId == getAccount().officeId
             && incoming().officeId == existing().officeId
             && incoming().status in ['draft', 'submitted']
+            && isBeforeReportDeadline(existing().monthKey)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'heading', 'rows', 'preparedByLeaders', 'status',
               'submittedByUid', 'submittedByEmail', 'submittedByName',
@@ -871,6 +1148,183 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(posterId) && isAdmin();
+    }
+
+    // Meetings Scheduler & Internal Workspace
+    match /meetings/{meetingId} {
+      allow get: if isValidId(meetingId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(meetingId)
+        && isActiveLeader()
+        && isValidMeeting(incoming(), meetingId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().officeId == getAccount().officeId);
+      allow update: if isValidId(meetingId)
+        && isActiveLeader()
+        && isValidMeeting(incoming(), meetingId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && (
+          isAdmin()
+          || (
+            existing().officeId == getAccount().officeId
+            && incoming().officeId == existing().officeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'venue', 'meetingDate', 'meetingTime',
+              'audienceType', 'targetStudentYear', 'attendeesLabel', 'agendas',
+              'expectedRowsCount', 'status', 'allowedEmails', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(meetingId) && isAdmin();
+
+      // RSVP & Excuse Requests (public create; calling office & Admin read/review)
+      match /responses/{responseId} {
+        allow get, list: if isValidId(meetingId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow create: if isValidId(meetingId)
+          && isValidId(responseId)
+          && exists(/databases/$(database)/documents/publicMeetings/$(meetingId))
+          && isValidMeetingResponse(incoming(), meetingId, responseId)
+          && incoming().officeId == get(/databases/$(database)/documents/publicMeetings/$(meetingId)).data.officeId
+          && incoming().reviewStatus == 'pending'
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(meetingId)
+          && isValidId(responseId)
+          && isActiveLeader()
+          && isValidMeetingResponse(incoming(), meetingId, responseId)
+          && incoming().createdAt == existing().createdAt
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['reviewStatus', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(meetingId) && isAdmin();
+      }
+
+      // Live Presentation Viewer Check-ins (public create; calling office & Admin read)
+      match /presentationViewers/{viewerId} {
+        allow get, list: if isValidId(meetingId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow create: if isValidId(meetingId)
+          && isValidId(viewerId)
+          && exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+          && isValidPresentationViewer(incoming(), meetingId, viewerId)
+          && incoming().officeId == get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(meetingId) && isAdmin();
+      }
+
+      // Private Presenter-Only Master Slides & Speaker Notes (NEVER public; calling office & Admin only)
+      match /presenterSlides/{slideId} {
+        allow get, list: if isValidId(meetingId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow create, update: if isValidId(meetingId)
+          && isValidId(slideId)
+          && isActiveLeader()
+          && exists(/databases/$(database)/documents/meetings/$(meetingId))
+          && isValidPresenterSlide(incoming(), meetingId, slideId)
+          && incoming().officeId == get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+          );
+        allow delete: if isValidId(meetingId)
+          && isValidId(slideId)
+          && isActiveLeader()
+          && exists(/databases/$(database)/documents/meetings/$(meetingId))
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+          );
+      }
+    }
+
+    // Zero-PII Public Meeting Snapshot for QR Scanners (single-doc get only)
+    match /publicMeetings/{meetingId} {
+      allow get: if isValidId(meetingId);
+      allow list: if false;
+      allow create, update: if isValidId(meetingId)
+        && isActiveLeader()
+        && isValidPublicMeeting(incoming(), meetingId)
+        && (isAdmin() || incoming().officeId == getAccount().officeId);
+      allow delete: if isValidId(meetingId) && isAdmin();
+    }
+
+    // Wireless Mobile Agenda / PPTX Live Presentation State & Slides
+    match /publicPresentations/{meetingId} {
+      allow get: if isValidId(meetingId);
+      allow list: if false;
+      allow create, update: if isValidId(meetingId)
+        && isActiveLeader()
+        && isValidPublicPresentationState(incoming(), meetingId)
+        && (isAdmin() || incoming().officeId == getAccount().officeId);
+      allow delete: if isValidId(meetingId) && isAdmin();
+
+      match /slides/{slideId} {
+        allow get, list: if isValidId(meetingId)
+          && (
+            (
+              exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+              && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.isLive == true
+            )
+            || (
+              isActiveLeader()
+              && (
+                isAdmin()
+                || (
+                  exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+                  && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId == getAccount().officeId
+                )
+              )
+            )
+          );
+        allow create, update: if isValidId(meetingId)
+          && isValidId(slideId)
+          && isActiveLeader()
+          && exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+          && isValidPresentationSlide(incoming(), meetingId, slideId)
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId == getAccount().officeId
+          );
+        allow delete: if isValidId(meetingId)
+          && isValidId(slideId)
+          && isActiveLeader()
+          && exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId == getAccount().officeId
+          );
+      }
     }
   }
 }

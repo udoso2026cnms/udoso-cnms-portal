@@ -17,6 +17,7 @@ export interface BrandingConfig {
   footerLine2: string;
   footerContact: string;
   academicYear: string;
+  publicPortalUrl?: string;
   headerBarColors?: string[];
   headerBarHeightPx?: number;
   headerBarWidthPct?: number;
@@ -154,8 +155,165 @@ export interface DirectiveAnnouncement {
   waYear3SharedBy?: string;
   waYear3SharedAt?: string;
   waYear3Mode?: WhatsAppShareMode;
+  waExtraSharedIds?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface WhatsAppGroupLinkItem {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export interface WhatsAppGroupsConfig {
+  year1Name: string;
+  year1Url: string;
+  year2Name: string;
+  year2Url: string;
+  year3Name: string;
+  year3Url: string;
+  extraGroups?: WhatsAppGroupLinkItem[];
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export interface ReportMonthSettings {
+  monthKey: string;
+  deadlineIso: string;
+  deadlineTimestamp?: unknown;
+  trackingStartDate: string;
+  isForceClosed: boolean;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export type MeetingAudienceType = 'leaders' | 'students' | 'mixed';
+export type MeetingStatus = 'upcoming' | 'live' | 'completed' | 'cancelled';
+
+export interface MeetingDoc {
+  id: string;
+  officeId: OfficeId;
+  officeName: string;
+  title: string;
+  description: string;
+  venue: string;
+  meetingDate: string;
+  meetingTime: string;
+  audienceType: MeetingAudienceType;
+  targetStudentYear: 'all' | '1' | '2' | '3' | '4';
+  attendeesLabel: string;
+  agendas: string[];
+  expectedRowsCount: number;
+  status: MeetingStatus;
+  createdByUid: string;
+  createdByEmail: string;
+  createdByName: string;
+  allowedEmails: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicMeetingDoc {
+  id: string;
+  officeId: OfficeId;
+  officeName: string;
+  organizerName: string;
+  title: string;
+  description: string;
+  venue: string;
+  meetingDate: string;
+  meetingTime: string;
+  audienceType: MeetingAudienceType;
+  targetStudentYear: 'all' | '1' | '2' | '3' | '4';
+  attendeesLabel: string;
+  agendas: string[];
+  status: MeetingStatus;
+  academicYear: string;
+  updatedAt?: unknown;
+}
+
+export interface MeetingResponseDoc {
+  id: string;
+  meetingId: string;
+  officeId: OfficeId;
+  rsvpStatus: 'attending' | 'excused';
+  attendeeType: 'leader' | 'student';
+  fullName: string;
+  phone: string;
+  leaderTitle: string;
+  program: string;
+  studyYear: string;
+  regNo: string;
+  reason: string;
+  reviewStatus: 'pending' | 'noted' | 'approved' | 'declined';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type PresentationThemeId = 'navy' | 'slate' | 'emerald' | 'crimson' | 'clean';
+
+export type PresentationTransitionEffect =
+  | 'fade'
+  | 'drop'
+  | 'slide_up'
+  | 'slide_right'
+  | 'zoom'
+  | 'blur_dissolve';
+
+export interface PresentationSlide {
+  id: string;
+  index: number;
+  meetingId: string;
+  title: string;
+  subtitle?: string;
+  points: string[];
+  privatePoints?: string[];
+  notes?: string;
+  isSlideHidden?: boolean;
+  imageDataUrl?: string;
+  layout: 'bullets' | 'title_cover' | 'image_focus' | 'split' | 'thank_you';
+  transitionEffect?: PresentationTransitionEffect;
+  updatedAt?: unknown;
+}
+
+export interface PresenterPrivateSlide extends PresentationSlide {
+  officeId: OfficeId;
+  privatePoints: string[];
+  notes: string;
+  isSlideHidden: boolean;
+}
+
+export interface PublicPresentationState {
+  meetingId: string;
+  officeId: OfficeId;
+  officeName: string;
+  title: string;
+  presenterName: string;
+  sourceMode: 'builder' | 'pptx' | 'images';
+  themeId: PresentationThemeId;
+  transitionEffect?: PresentationTransitionEffect;
+  dimPreviousPoints?: boolean;
+  slideCount: number;
+  isLive: boolean;
+  currentSlideIndex: number;
+  visiblePointCount: number;
+  updatedAt?: unknown;
+}
+
+export interface PresentationViewerDoc {
+  id: string;
+  meetingId: string;
+  officeId: OfficeId;
+  attendeeType: 'leader' | 'student';
+  fullName: string;
+  phone: string;
+  leaderTitle: string;
+  program: string;
+  studyYear: string;
+  regNo: string;
+  joinedAtLabel: string;
+  createdAt?: unknown;
 }
 
 export interface RichTextSegment {

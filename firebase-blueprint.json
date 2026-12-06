@@ -11,6 +11,7 @@
         "footerLine2": { "type": "string", "maxLength": 200 },
         "footerContact": { "type": "string", "maxLength": 200 },
         "academicYear": { "type": "string", "maxLength": 30 },
+        "publicPortalUrl": { "type": "string", "maxLength": 260 },
         "headerBarColors": { "type": "array" },
         "headerBarHeightPx": { "type": "integer" },
         "headerBarWidthPct": { "type": "integer" },
@@ -211,6 +212,7 @@
         "waYear3SharedBy": { "type": "string", "maxLength": 120 },
         "waYear3SharedAt": { "type": "string", "maxLength": 60 },
         "waYear3Mode": { "type": "string", "enum": ["system", "external", ""] },
+        "waExtraSharedIds": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -220,6 +222,216 @@
         "createdByOfficeId", "allowedEmails",
         "waYear1Shared", "waYear2Shared", "waYear3Shared",
         "createdAt", "updatedAt"
+      ]
+    },
+    "WhatsAppGroupsConfig": {
+      "title": "WhatsAppGroupsConfig",
+      "description": "Official WhatsApp invite links for Year 1, Year 2, Year 3 CRs and optional extra groups.",
+      "type": "object",
+      "properties": {
+        "year1Name": { "type": "string", "maxLength": 100 },
+        "year1Url": { "type": "string", "maxLength": 300 },
+        "year2Name": { "type": "string", "maxLength": 100 },
+        "year2Url": { "type": "string", "maxLength": 300 },
+        "year3Name": { "type": "string", "maxLength": 100 },
+        "year3Url": { "type": "string", "maxLength": 300 },
+        "extraGroups": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["year1Name", "year1Url", "year2Name", "year2Url", "year3Name", "year3Url", "updatedByUid", "updatedAt"]
+    },
+    "ReportMonthSettings": {
+      "title": "ReportMonthSettings",
+      "description": "Admin-configured report writing deadline and tracking start date for a month.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "deadlineIso": { "type": "string", "maxLength": 30 },
+        "deadlineTimestamp": { "type": "string", "format": "date-time" },
+        "trackingStartDate": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "isForceClosed": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "deadlineIso", "trackingStartDate", "isForceClosed", "updatedByUid", "updatedAt"]
+    },
+    "MeetingDoc": {
+      "title": "MeetingDoc",
+      "description": "Meeting scheduled by any CNMS office/secretariat with agenda, attendees, and auto-attendance config.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "venue": { "type": "string", "maxLength": 200 },
+        "meetingDate": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "meetingTime": { "type": "string", "maxLength": 10 },
+        "audienceType": { "type": "string", "enum": ["leaders", "students", "mixed"] },
+        "targetStudentYear": { "type": "string", "enum": ["all", "1", "2", "3", "4"] },
+        "attendeesLabel": { "type": "string", "maxLength": 300 },
+        "agendas": { "type": "array" },
+        "expectedRowsCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["upcoming", "live", "completed", "cancelled"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "officeId", "officeName", "title", "description", "venue",
+        "meetingDate", "meetingTime", "audienceType", "targetStudentYear",
+        "attendeesLabel", "agendas", "expectedRowsCount", "status",
+        "createdByUid", "createdByEmail", "createdByName", "allowedEmails",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PublicMeetingDoc": {
+      "title": "PublicMeetingDoc",
+      "description": "PII-free public projection of a meeting for QR code scanning and RSVP/excuse submission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "organizerName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "venue": { "type": "string", "maxLength": 200 },
+        "meetingDate": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "meetingTime": { "type": "string", "maxLength": 10 },
+        "audienceType": { "type": "string", "enum": ["leaders", "students", "mixed"] },
+        "targetStudentYear": { "type": "string", "enum": ["all", "1", "2", "3", "4"] },
+        "attendeesLabel": { "type": "string", "maxLength": 300 },
+        "agendas": { "type": "array" },
+        "status": { "type": "string", "enum": ["upcoming", "live", "completed", "cancelled"] },
+        "academicYear": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "officeId", "officeName", "organizerName", "title", "description",
+        "venue", "meetingDate", "meetingTime", "audienceType", "targetStudentYear",
+        "attendeesLabel", "agendas", "status", "academicYear", "updatedAt"
+      ]
+    },
+    "MeetingResponseDoc": {
+      "title": "MeetingResponseDoc",
+      "description": "Attendance confirmation or excuse request submitted by an invitee scanning the meeting QR code.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rsvpStatus": { "type": "string", "enum": ["attending", "excused"] },
+        "attendeeType": { "type": "string", "enum": ["leader", "student"] },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "leaderTitle": { "type": "string", "maxLength": 140 },
+        "program": { "type": "string", "maxLength": 120 },
+        "studyYear": { "type": "string", "maxLength": 30 },
+        "regNo": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "reviewStatus": { "type": "string", "enum": ["pending", "noted", "approved", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "meetingId", "officeId", "rsvpStatus", "attendeeType",
+        "fullName", "phone", "leaderTitle", "program", "studyYear", "regNo",
+        "reason", "reviewStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "PublicPresentationState": {
+      "title": "PublicPresentationState",
+      "description": "Live presentation sync state controlled by the meeting office and followed in real time by attendees.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 200 },
+        "presenterName": { "type": "string", "maxLength": 120 },
+        "sourceMode": { "type": "string", "enum": ["builder", "pptx", "images"] },
+        "themeId": { "type": "string", "enum": ["navy", "slate", "emerald", "crimson", "clean"] },
+        "transitionEffect": { "type": "string", "enum": ["fade", "drop", "slide_up", "slide_right", "zoom", "blur_dissolve"] },
+        "dimPreviousPoints": { "type": "boolean" },
+        "slideCount": { "type": "integer" },
+        "isLive": { "type": "boolean" },
+        "currentSlideIndex": { "type": "integer" },
+        "visiblePointCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "meetingId", "officeId", "officeName", "title", "presenterName",
+        "sourceMode", "themeId", "slideCount", "isLive",
+        "currentSlideIndex", "visiblePointCount", "updatedAt"
+      ]
+    },
+    "PresentationSlide": {
+      "title": "PresentationSlide",
+      "description": "Strictly public sanitized slide inside a meeting live presentation (contains no presenter private notes or hidden text).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "integer" },
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "points": { "type": "array" },
+        "imageDataUrl": { "type": "string", "maxLength": 320000 },
+        "layout": { "type": "string", "enum": ["bullets", "title_cover", "image_focus", "split", "thank_you"] },
+        "transitionEffect": { "type": "string", "enum": ["fade", "drop", "slide_up", "slide_right", "zoom", "blur_dissolve"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "index", "meetingId", "title", "points", "layout", "updatedAt"]
+    },
+    "PresenterPrivateSlide": {
+      "title": "PresenterPrivateSlide",
+      "description": "Authenticated presenter-only master slide containing private speaker notes, hidden slide points, and hidden-slide flags.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "integer" },
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "points": { "type": "array" },
+        "privatePoints": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "isSlideHidden": { "type": "boolean" },
+        "imageDataUrl": { "type": "string", "maxLength": 320000 },
+        "layout": { "type": "string", "enum": ["bullets", "title_cover", "image_focus", "split", "thank_you"] },
+        "transitionEffect": { "type": "string", "enum": ["fade", "drop", "slide_up", "slide_right", "zoom", "blur_dissolve"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "index", "meetingId", "officeId", "title", "points", "privatePoints", "notes", "isSlideHidden", "layout", "updatedAt"]
+    },
+    "PresentationViewerDoc": {
+      "title": "PresentationViewerDoc",
+      "description": "Check-in attendance analytics record for each person viewing a live presentation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attendeeType": { "type": "string", "enum": ["leader", "student"] },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "leaderTitle": { "type": "string", "maxLength": 140 },
+        "program": { "type": "string", "maxLength": 120 },
+        "studyYear": { "type": "string", "maxLength": 30 },
+        "regNo": { "type": "string", "maxLength": 40 },
+        "joinedAtLabel": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "meetingId", "officeId", "attendeeType", "fullName", "phone",
+        "leaderTitle", "program", "studyYear", "regNo", "joinedAtLabel", "createdAt"
       ]
     },
     "OfficialAnnouncementDoc": {
@@ -389,6 +601,14 @@
       "schema": { "$ref": "#/entities/AdminSecurityConfig" },
       "description": "Admin-only salted delete confirmation password hash."
     },
+    "/settings/whatsappGroups": {
+      "schema": { "$ref": "#/entities/WhatsAppGroupsConfig" },
+      "description": "Official WhatsApp group invite links for Year 1, 2, 3 CRs and custom groups."
+    },
+    "/reportSettings/{monthKey}": {
+      "schema": { "$ref": "#/entities/ReportMonthSettings" },
+      "description": "Admin-set monthly report writing deadline and tracking start date."
+    },
     "/officeAccess/{officeId}": {
       "schema": { "$ref": "#/entities/OfficeAccess" },
       "description": "Scoped office member email list readable only by active leaders of that office or Admin."
@@ -428,6 +648,34 @@
     "/directives/{directiveId}": {
       "schema": { "$ref": "#/entities/DirectiveAnnouncement" },
       "description": "Scoped announcements/directives and WhatsApp CR share tracking."
+    },
+    "/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/MeetingDoc" },
+      "description": "Meetings scheduled by offices/secretariats."
+    },
+    "/meetings/{meetingId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/MeetingResponseDoc" },
+      "description": "Attendance confirmations and excuse requests submitted via meeting QR."
+    },
+    "/meetings/{meetingId}/presentationViewers/{viewerId}": {
+      "schema": { "$ref": "#/entities/PresentationViewerDoc" },
+      "description": "Analytics check-in records for attendees joining live presentations."
+    },
+    "/meetings/{meetingId}/presenterSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/PresenterPrivateSlide" },
+      "description": "Private presenter-only master slides with hidden points and speaker notes."
+    },
+    "/publicMeetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/PublicMeetingDoc" },
+      "description": "PII-free public projection of meetings for QR code scanning."
+    },
+    "/publicPresentations/{meetingId}": {
+      "schema": { "$ref": "#/entities/PublicPresentationState" },
+      "description": "Live presentation sync state for mobile projector mode."
+    },
+    "/publicPresentations/{meetingId}/slides/{slideId}": {
+      "schema": { "$ref": "#/entities/PresentationSlide" },
+      "description": "Slides belonging to a meeting live presentation."
     },
     "/officialAnnouncements/{announcementId}": {
       "schema": { "$ref": "#/entities/OfficialAnnouncementDoc" },

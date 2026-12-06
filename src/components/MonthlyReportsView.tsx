@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  CalendarCheck2,
   CalendarX2,
   CheckCircle2,
+  Clock,
+  Copy,
   Download,
   FileText,
   Layers,
@@ -11,11 +15,14 @@ import {
   Save,
   Send,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
+  Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   onSnapshot,
   query,
@@ -38,6 +45,8 @@ import type {
   MergedReport,
   MergedReportSection,
   MonthlyReport,
+  OfficeId,
+  ReportMonthSettings,
   ReportRow,
   ReportSignatoryInfo,
 } from '../types/udoso';
@@ -91,10 +100,24 @@ export const MonthlyReportsView: React.FC = () => {
   const [officeLogs, setOfficeLogs] = useState<DailyActivityLog[]>([]);
   const [monthlyReports, setMonthlyReports] = useState<MonthlyReport[]>([]);
   const [mergedReport, setMergedReport] = useState<MergedReport | null>(null);
+  const [reportSettings, setReportSettings] = useState<ReportMonthSettings | null>(null);
   const [submittingReport, setSubmittingReport] = useState<boolean>(false);
   const [mergingAll, setMergingAll] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Admin month deadline & tracking start date config
+  const [trackingStartInput, setTrackingStartInput] = useState<string>('');
+  const [deadlineInput, setDeadlineInput] = useState<string>('');
+  const [forceClosedInput, setForceClosedInput] = useState<boolean>(false);
+  const [savingSettings, setSavingSettings] = useState<boolean>(false);
+
+  // Katibu Mkuu Mtendaji silent post-merge editing & full-table replace state
+  const [editingMergedOfficeId, setEditingMergedOfficeId] = useState<OfficeId | null>(null);
+  const [editingMergedRows, setEditingMergedRows] = useState<ReportRow[]>([]);
+  const [savingMergedEdit, setSavingMergedEdit] = useState<boolean>(false);
+  const [pasteReplaceModalOfficeId, setPasteReplaceModalOfficeId] = useState<OfficeId | null>(null);
+  const [pasteTableText, setPasteTableText] = useState<string>('');
 
   const currentOffice = useMemo(
     () => offices.find((o) => o.id === effectiveOfficeId) || offices[0],
@@ -173,6 +196,46 @@ export const MonthlyReportsView: React.FC = () => {
     return () => unsub();
   }, [firebaseUser, userAccount?.active, isAdmin, monthKey]);
 
+  // Subscribe to reportSettings for selected month (trackingStartDate + deadline)
+  useEffect(() => {
+    if (!firebaseUser || !userAccount?.active) return;
+    const unsub = onSnapshot(
+      doc(db, 'reportSettings', monthKey),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as ReportMonthSettings;
+          setReportSettings(data);
+          setTrackingStartInput(data.trackingStartDate || `${monthKey}-01`);
+          setForceClosedInput(Boolean(data.isForceClosed));
+          if (data.deadlineIso) {
+            const d = new Date(data.deadlineIso);
+            if (!Number.isNaN(d.getTime())) {
+              const localIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+                2,
+                '0',
+              )}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(
+                2,
+                '0',
+              )}:${String(d.getMinutes()).padStart(2, '0')}`;
+              setDeadlineInput(localIso);
+            } else {
+              setDeadlineInput('');
+            }
+          } else {
+            setDeadlineInput('');
+          }
+        } else {
+          setReportSettings(null);
+          setTrackingStartInput(`${monthKey}-01`);
+          setDeadlineInput('');
+          setForceClosedInput(false);
+        }
+      },
+      () => {},
+    );
+    return () => unsub();
+  }, [firebaseUser, userAccount?.active, monthKey]);
+
   // Keep monthKey synced when user picks a dateKey
   useEffect(() => {
     if (dateKey && dateKey.length >= 7) {
@@ -211,6 +274,14 @@ export const MonthlyReportsView: React.FC = () => {
   }, [leaders, effectiveOfficeId, currentOfficeSubmission]);
 
   const activeReportRows: ReportRow[] = useMemo(() => {
+    if (
+      currentOfficeSubmission?.rows &&
+      currentOfficeSubmission.rows.length > 0 &&
+      (currentOfficeSubmission.status === 'submitted' ||
+        currentOfficeSubmission.status === 'merged')
+    ) {
+      return currentOfficeSubmission.rows;
+    }
     const fromLogs = officeLogs
       .filter((l) => !l.isNoActivity)
       .map((l, idx) => ({
@@ -227,10 +298,54 @@ export const MonthlyReportsView: React.FC = () => {
     return [];
   }, [officeLogs, currentOfficeSubmission]);
 
+  const isDeadlineExpired = useMemo(() => {
+    if (!reportSettings) return false;
+    if (reportSettings.isForceClosed) return true;
+    if (!reportSettings.deadlineIso) return false;
+    const ms = new Date(reportSettings.deadlineIso).getTime();
+    return !Number.isNaN(ms) && Date.now() > ms;
+  }, [reportSettings]);
+
   const isLockedForLeader =
     !isAdmin &&
     (currentOfficeSubmission?.status === 'submitted' ||
-      currentOfficeSubmission?.status === 'merged');
+      currentOfficeSubmission?.status === 'merged' ||
+      isDeadlineExpired);
+
+  // Compute missing earlier days from trackingStartDate up to min(target - 1, today)
+  const getMissingPreviousDates = useMemo(() => {
+    const today = getTodayIso();
+    const monthStart = `${monthKey}-01`;
+    const trackingStart =
+      reportSettings?.trackingStartDate && reportSettings.trackingStartDate.startsWith(monthKey)
+        ? reportSettings.trackingStartDate
+        : monthStart;
+
+    return (targetIso: string): string[] => {
+      if (!targetIso.startsWith(monthKey)) return [];
+      const cap = targetIso <= today ? targetIso : today;
+      const loggedDates = new Set(officeLogs.map((l) => l.dateKey));
+      const missing: string[] = [];
+
+      const startDay = Number(trackingStart.slice(8, 10));
+      const capDay = Number(cap.slice(8, 10));
+      const targetDay = Number(targetIso.slice(8, 10));
+      const maxPrevDay = targetIso <= today ? targetDay - 1 : capDay;
+
+      for (let d = startDay; d <= maxPrevDay; d += 1) {
+        const iso = `${monthKey}-${String(d).padStart(2, '0')}`;
+        if (!loggedDates.has(iso)) {
+          missing.push(iso);
+        }
+      }
+      return missing;
+    };
+  }, [monthKey, reportSettings?.trackingStartDate, officeLogs]);
+
+  const missingPriorDaysForSelectedDate = useMemo(
+    () => (editingLog ? [] : getMissingPreviousDates(dateKey)),
+    [editingLog, getMissingPreviousDates, dateKey],
+  );
 
   useEffect(() => {
     if (isLockedForLeader && editingLog) {
@@ -286,12 +401,22 @@ export const MonthlyReportsView: React.FC = () => {
     if (!firebaseUser || !userAccount) return;
     if (isLockedForLeader) {
       setErrorMsg(
-        'Ripoti ya mwezi huu imeshawasilishwa kwa Katibu Mkuu Mtendaji. Hairuhusiwi kuhariri tena.',
+        isDeadlineExpired
+          ? 'Muda wa kuwasilisha ripoti ya mwezi huu umeshapita (Deadline imefungwa).'
+          : 'Ripoti ya mwezi huu imeshawasilishwa kwa Katibu Mkuu Mtendaji. Hairuhusiwi kuhariri tena.',
       );
       return;
     }
     setErrorMsg(null);
     setFeedback(null);
+
+    if (!isAdmin && !editingLog && missingPriorDaysForSelectedDate.length > 0) {
+      const firstMissing = formatDisplayDateFromIso(missingPriorDaysForSelectedDate[0]);
+      setErrorMsg(
+        `Huwezi kuruka tarehe! Kuna siku ${missingPriorDaysForSelectedDate.length} za nyuma hazijarekodiwa (ikianza na ${firstMissing}). Tafadhali rekodi tukio au chagua "Hakuna kilichofanyika" kwa tarehe hizo kwanza.`,
+      );
+      return;
+    }
 
     if (!isNoActivity && (!tukio.trim() || !utekelezaji.trim())) {
       setErrorMsg('Tafadhali jaza Tukio na Utekelezaji, au chagua "Hakuna kilichofanyika".');
@@ -525,6 +650,203 @@ export const MonthlyReportsView: React.FC = () => {
     }
   };
 
+  const handleSaveReportSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !firebaseUser) return;
+    setSavingSettings(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const deadlineIsoVal = deadlineInput ? new Date(deadlineInput).toISOString() : '';
+      const payload: Record<string, unknown> = {
+        monthKey,
+        trackingStartDate: trackingStartInput || `${monthKey}-01`,
+        deadlineIso: deadlineIsoVal,
+        deadlineTimestamp: deadlineIsoVal
+          ? Timestamp.fromDate(new Date(deadlineIsoVal))
+          : deleteField(),
+        isForceClosed: forceClosedInput,
+        updatedByUid: firebaseUser.uid,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, 'reportSettings', monthKey), payload, { merge: true });
+      setFeedback(
+        `Mipangilio ya mwezi ${monthLabelSw} (tarehe ya kuanza & deadline) imehifadhiwa kikamilifu.`,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Imeshindwa kuhifadhi mipangilio ya ripoti.',
+      );
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const persistSilentOfficeTableEdit = async (
+    targetOfficeId: OfficeId,
+    nextRows: ReportRow[],
+  ) => {
+    if (!isAdmin || !firebaseUser || !userAccount) return;
+    const office = offices.find((o) => o.id === targetOfficeId);
+    if (!office) return;
+    const cleanedRows: ReportRow[] = nextRows.map((r, i) => ({
+      sn: i + 1,
+      tarehe: r.tarehe.trim(),
+      tukio: r.tukio.trim(),
+      utekelezaji: r.utekelezaji.trim(),
+      hatua: r.hatua.trim() || 'Kwa taarifa',
+    }));
+
+    setSavingMergedEdit(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const reportId = `${monthKey}__${targetOfficeId}`;
+      const existingSub = monthlyReports.find((r) => r.officeId === targetOfficeId);
+      const officeMemberEmails = computeOfficeAllowedEmails(
+        targetOfficeId,
+        userAccount.emailLower,
+        emailBindings,
+      );
+      const officeSignatories: ReportSignatoryInfo[] =
+        targetOfficeId === 'ofisi_ya_gavana'
+          ? [{ fullName: 'Michael Fabian Jibulika', title: 'Katibu Mkuu Mtendaji' }]
+          : leaders
+              .filter((l) => l.officeId === targetOfficeId)
+              .map((l) => ({ fullName: l.fullName, title: l.title }));
+
+      if (existingSub) {
+        await updateDoc(doc(db, 'monthlyReports', reportId), {
+          rows: cleanedRows,
+          status: 'merged',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'monthlyReports', reportId), {
+          id: reportId,
+          monthKey,
+          monthLabelSw,
+          officeId: targetOfficeId,
+          officeName: office.name,
+          officeOrder: office.order,
+          heading: `RIPOTI YA UTEKELEZAJI WA SHUGHULI ZA ${office.name} KWA MWEZI ${monthLabelSw}.`,
+          rows: cleanedRows,
+          preparedByLeaders: officeSignatories,
+          status: 'merged',
+          submittedByUid: firebaseUser.uid,
+          submittedByEmail: userAccount.emailLower,
+          submittedByName: userAccount.fullName,
+          allowedEmails: officeMemberEmails,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      // Sync into mergedReports/{monthKey}
+      const existingSections = mergedReport?.sections ? [...mergedReport.sections] : [];
+      const secIdx = existingSections.findIndex((s) => s.officeId === targetOfficeId);
+      const updatedSection: MergedReportSection = {
+        officeId: targetOfficeId,
+        officeOrder: office.order,
+        sectionTitle: office.name,
+        rows: cleanedRows,
+      };
+      if (secIdx >= 0) {
+        existingSections[secIdx] = updatedSection;
+      } else {
+        existingSections.push(updatedSection);
+      }
+      existingSections.sort((a, b) => a.officeOrder - b.officeOrder);
+
+      const mergedHeading =
+        mergedReport?.heading ||
+        `RIPOTI YA UTEKELEZAJI WA SHUGHULI ZA OFISI YA GAVANA NA SEKRETARIETI ZA UDOSO CNMS KWA MWEZI ${monthLabelSw}.`;
+
+      if (mergedReport) {
+        await updateDoc(doc(db, 'mergedReports', monthKey), {
+          sections: existingSections,
+          mergedByUid: firebaseUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'mergedReports', monthKey), {
+          id: monthKey,
+          monthKey,
+          monthLabelSw,
+          heading: mergedHeading,
+          sections: existingSections,
+          preparedByName: 'MICHAEL FABIAN JIBULIKA',
+          preparedByTitle: 'KATIBU MKUU MTENDAJI',
+          mergedByUid: firebaseUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      setEditingMergedOfficeId(null);
+      setPasteReplaceModalOfficeId(null);
+      setPasteTableText('');
+      setFeedback(
+        `Jedwali la ${office.shortName} limehifadhiwa kimya kimya (Ripoti ya Ofisi & Merged Report zimesawazishwa).`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Imeshindwa kuhifadhi mabadiliko ya jedwali.');
+    } finally {
+      setSavingMergedEdit(false);
+    }
+  };
+
+  const handleCopyOfficeTable = async (sec: MergedReportSection) => {
+    const lines = sec.rows.map((r, idx) =>
+      [r.sn || idx + 1, r.tarehe, r.tukio, r.utekelezaji, r.hatua].join('\t'),
+    );
+    const tsv = ['S/N\tTAREHE\tTUKIO\tUTEKELEZAJI\tHATUA', ...lines].join('\n');
+    try {
+      await navigator.clipboard?.writeText(tsv);
+      setFeedback(`Jedwali kamili la ${sec.sectionTitle} (${sec.rows.length} matukio) limenakiliwa (Copied)!`);
+    } catch {
+      setErrorMsg('Imeshindwa kunakili kwenye clipboard.');
+    }
+  };
+
+  const parsedPasteRows: ReportRow[] = useMemo(() => {
+    if (!pasteTableText.trim()) return [];
+    const lines = pasteTableText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const parsed: ReportRow[] = [];
+    for (const line of lines) {
+      const cols = line.includes('\t')
+        ? line.split('\t').map((c) => c.trim())
+        : line.split('|').map((c) => c.trim());
+      if (cols.length < 3) continue;
+      // Skip header line
+      const joined = cols.join(' ').toUpperCase();
+      if (
+        (joined.includes('TAREHE') && joined.includes('TUKIO')) ||
+        joined.startsWith('S/N')
+      ) {
+        continue;
+      }
+      // Support 5 columns [SN, TAREHE, TUKIO, UTEKELEZAJI, HATUA] or 4 columns [TAREHE, TUKIO, UTEKELEZAJI, HATUA]
+      const hasSnFirst = cols.length >= 5 && /^\d+[.)]?$/.test(cols[0]);
+      const tarehe = hasSnFirst ? cols[1] : cols[0];
+      const tukioCol = hasSnFirst ? cols[2] : cols[1];
+      const utekelezajiCol = hasSnFirst ? cols[3] : cols[2];
+      const hatuaCol = hasSnFirst ? cols[4] || 'Kwa taarifa' : cols[3] || 'Kwa taarifa';
+      if (!tarehe && !tukioCol) continue;
+      parsed.push({
+        sn: parsed.length + 1,
+        tarehe,
+        tukio: tukioCol,
+        utekelezaji: utekelezajiCol,
+        hatua: hatuaCol,
+      });
+    }
+    return parsed;
+  }, [pasteTableText]);
+
   const handleDownloadOfficeReport = async (format: 'pdf' | 'docx') => {
     if (!currentOffice) return;
     setErrorMsg(null);
@@ -677,8 +999,67 @@ export const MonthlyReportsView: React.FC = () => {
         <div className="flex items-start gap-2.5 text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
           <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <span>
-            Ripoti ya <span className="font-semibold">{currentOffice?.shortName}</span> kwa mwezi{' '}
-            <span className="font-semibold">{monthLabelSw}</span> imeshawasilishwa kwa Katibu Mkuu Mtendaji. Imefungwa dhidi ya mabadiliko ili kulinda uadilifu wa kumbukumbu.
+            {isDeadlineExpired ? (
+              <>
+                Muda wa kurekodi na kuwasilisha ripoti ya mwezi{' '}
+                <span className="font-semibold">{monthLabelSw}</span> umefungwa na Katibu Mkuu Mtendaji.
+              </>
+            ) : (
+              <>
+                Ripoti ya <span className="font-semibold">{currentOffice?.shortName}</span> kwa mwezi{' '}
+                <span className="font-semibold">{monthLabelSw}</span> imeshawasilishwa kwa Katibu Mkuu Mtendaji. Imefungwa dhidi ya mabadiliko ili kulinda uadilifu wa kumbukumbu.
+              </>
+            )}
+          </span>
+        </div>
+      )}
+
+      {!isAdmin && !isLockedForLeader && missingPriorDaysForSelectedDate.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 space-y-2">
+          <div className="flex items-start gap-2 text-xs text-amber-950">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Kuna siku {missingPriorDaysForSelectedDate.length} za nyuma ambazo hazijarekodiwa!
+              </p>
+              <p className="text-amber-900 mt-0.5">
+                Huwezi kurekodi tarehe ya mbele bila kujaza siku za nyuma (rekodi tukio au chagua &ldquo;Hakuna kilichofanyika&rdquo;). Bofya tarehe hapa chini ili kuijaza sasa:
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pl-6">
+            {missingPriorDaysForSelectedDate.slice(0, 8).map((iso) => (
+              <button
+                key={iso}
+                type="button"
+                onClick={() => {
+                  setDateKey(iso);
+                  setActiveTab('daily');
+                  setErrorMsg(null);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono-tabular font-semibold bg-white border border-amber-300 text-amber-950 rounded-md hover:bg-amber-100"
+              >
+                <CalendarCheck2 className="w-3 h-3" />
+                {formatDisplayDateFromIso(iso)}
+              </button>
+            ))}
+            {missingPriorDaysForSelectedDate.length > 8 && (
+              <span className="text-[11px] text-amber-800 self-center">
+                +{missingPriorDaysForSelectedDate.length - 8} zaidi...
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {reportSettings?.deadlineIso && !isDeadlineExpired && (
+        <div className="flex items-center gap-2 text-xs text-blue-950 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5">
+          <Clock className="w-4 h-4 text-blue-800 shrink-0" />
+          <span>
+            Mwisho wa kurekodi na kuwasilisha ripoti ya {monthLabelSw}:{' '}
+            <span className="font-mono-tabular font-bold">
+              {new Date(reportSettings.deadlineIso).toLocaleString()}
+            </span>
           </span>
         </div>
       )}
@@ -1063,6 +1444,67 @@ export const MonthlyReportsView: React.FC = () => {
 
       {activeTab === 'merge' && isAdmin && (
         <div className="space-y-6">
+          {/* Admin Monthly Deadline & Sequential Tracking Start Configuration */}
+          <form
+            onSubmit={handleSaveReportSettings}
+            className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-blue-900" />
+                  Udhibiti wa Tarehe ya Kuanza &amp; Deadline ({monthLabelSw})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Viongozi watalazimika kujaza kila siku kwa mtiririko kuanzia tarehe ya kuanza, na watafungwa pindi deadline ikifika au ukifunga mwezi.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Tarehe ya Kuanza Kufuatilia Siku
+                </label>
+                <input
+                  type="date"
+                  value={trackingStartInput}
+                  onChange={(e) => setTrackingStartInput(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Deadline ya Kuwasilisha Ripoti
+                </label>
+                <input
+                  type="datetime-local"
+                  value={deadlineInput}
+                  onChange={(e) => setDeadlineInput(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={forceClosedInput}
+                    onChange={(e) => setForceClosedInput(e.target.checked)}
+                  />
+                  Funga Mwezi Moja kwa Moja
+                </label>
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingSettings ? 'Inahifadhi...' : 'Hifadhi Mipangilio'}
+                </button>
+              </div>
+            </div>
+          </form>
+
           {/* Submission Matrix for all 8 units */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1071,7 +1513,7 @@ export const MonthlyReportsView: React.FC = () => {
                   Hali ya Ripoti za Ofisi ya Gavana na Sekretarieti Zote (Mwezi {monthLabelSw})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Ripoti zinazowasilishwa tu ndizo huunganishwa. Kama kuna sekretarieti imechelewa kuwasilisha, ikishatuma bofya tena &ldquo;Sasisha Merge&rdquo; ili iongezwe.
+                  Ripoti zinazowasilishwa tu ndizo huunganishwa. Unaweza pia kuhariri jedwali lolote kimya kimya hapa chini au kubadilisha jedwali lote kwa Paste.
                 </p>
               </div>
 
@@ -1127,53 +1569,68 @@ export const MonthlyReportsView: React.FC = () => {
                 const isPendingMerge = sub?.status === 'submitted';
                 const isMergedStatus = sub?.status === 'merged';
                 return (
-                  <button
+                  <div
                     key={office.id}
-                    type="button"
-                    onClick={() => {
-                      if (!sub) return;
-                      setPreviewOfficeId(office.id);
-                      setActiveTab('preview');
-                    }}
-                    disabled={!sub}
-                    className={`p-3 rounded-lg border text-left transition-colors ${
+                    className={`p-3 rounded-lg border text-left space-y-2 ${
                       isMergedStatus
-                        ? 'bg-emerald-50/70 border-emerald-200 hover:border-emerald-400 cursor-pointer'
+                        ? 'bg-emerald-50/70 border-emerald-200'
                         : isPendingMerge
-                          ? 'bg-blue-50/70 border-blue-200 hover:border-blue-400 cursor-pointer'
-                          : 'bg-slate-50 border-slate-200 cursor-default'
+                          ? 'bg-blue-50/70 border-blue-200'
+                          : 'bg-slate-50 border-slate-200'
                     }`}
                   >
-                    <p className="text-[11px] font-mono-tabular text-slate-500">
-                      #{office.order}
-                    </p>
-                    <p className="text-xs font-bold text-slate-900 truncate mt-0.5">
-                      {office.shortName}
-                    </p>
-                    <p className="text-[11px] mt-1 font-medium">
-                      {isMergedStatus ? (
-                        <span className="text-emerald-800">
-                          Imeunganishwa ({sub.rows.length} matukio) · Tazama
-                        </span>
-                      ) : isPendingMerge ? (
-                        <span className="text-blue-900">
-                          Imewasilishwa ({sub.rows.length}) · Inasubiri Merge
-                        </span>
-                      ) : isSubmitted ? (
-                        <span className="text-emerald-800">
-                          Imetumwa ({sub.rows.length} matukio)
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Bado haijawasilishwa</span>
-                      )}
-                    </p>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!sub) return;
+                        setPreviewOfficeId(office.id);
+                        setActiveTab('preview');
+                      }}
+                      disabled={!sub}
+                      className="w-full text-left disabled:cursor-default"
+                    >
+                      <p className="text-[11px] font-mono-tabular text-slate-500">
+                        #{office.order}
+                      </p>
+                      <p className="text-xs font-bold text-slate-900 truncate mt-0.5">
+                        {office.shortName}
+                      </p>
+                      <p className="text-[11px] mt-1 font-medium">
+                        {isMergedStatus ? (
+                          <span className="text-emerald-800">
+                            Imeunganishwa ({sub.rows.length} matukio) · Tazama
+                          </span>
+                        ) : isPendingMerge ? (
+                          <span className="text-blue-900">
+                            Imewasilishwa ({sub.rows.length}) · Inasubiri Merge
+                          </span>
+                        ) : isSubmitted ? (
+                          <span className="text-emerald-800">
+                            Imetumwa ({sub.rows.length} matukio)
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">Bado haijawasilishwa</span>
+                        )}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasteReplaceModalOfficeId(office.id);
+                        setPasteTableText('');
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-900 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                    >
+                      <Upload className="w-3 h-3" />
+                      Pandisha / Badilisha Jedwali
+                    </button>
+                  </div>
                 );
               })}
             </div>
           </div>
 
-          {/* Merged Full Report Preview */}
+          {/* Merged Full Report Preview + Katibu Mkuu Silent Editor */}
           {mergedReport && (
             <div className="bg-white border border-slate-300 rounded-xl p-4 sm:p-8 md:p-12 max-w-5xl mx-auto font-official-doc text-black space-y-6">
               <div className="max-w-[710px] mx-auto flex items-center justify-center gap-2 sm:gap-4">
@@ -1205,51 +1662,244 @@ export const MonthlyReportsView: React.FC = () => {
               </h2>
 
               <div className="space-y-8">
-                {mergedReport.sections.map((sec) => (
-                  <div key={sec.officeId} className="space-y-3">
-                    <h3 className="font-bold text-xs sm:text-sm md:text-base">
-                      {sec.officeOrder}. {sec.sectionTitle}
-                    </h3>
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse border border-black text-xs md:text-sm">
-                        <thead>
-                          <tr className="bg-slate-100">
-                            <th className="border border-black px-2 py-2 text-center w-12">
-                              S/N
-                            </th>
-                            <th className="border border-black px-2 py-2 text-left w-28">
-                              TAREHE
-                            </th>
-                            <th className="border border-black px-2 py-2 text-left w-48">
-                              TUKIO
-                            </th>
-                            <th className="border border-black px-2 py-2 text-left">
-                              UTEKELEZAJI
-                            </th>
-                            <th className="border border-black px-2 py-2 text-left w-32">
-                              HATUA
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {sec.rows.map((r, idx) => (
-                            <tr key={idx} className="align-top">
-                              <td className="border border-black px-2 py-2 text-center">
-                                {r.sn || idx + 1}
-                              </td>
-                              <td className="border border-black px-2 py-2 whitespace-nowrap">
-                                {r.tarehe}
-                              </td>
-                              <td className="border border-black px-2 py-2">{r.tukio}</td>
-                              <td className="border border-black px-2 py-2">{r.utekelezaji}</td>
-                              <td className="border border-black px-2 py-2">{r.hatua}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                {mergedReport.sections.map((sec) => {
+                  const isEditingThis = editingMergedOfficeId === sec.officeId;
+                  return (
+                    <div key={sec.officeId} className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-bold text-xs sm:text-sm md:text-base">
+                          {sec.officeOrder}. {sec.sectionTitle}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-1.5 font-sans">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyOfficeTable(sec)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
+                            title="Nakili jedwali lote la ofisi hii (TSV ya Excel/Word)"
+                          >
+                            <Copy className="w-3 h-3" />
+                            Copy Jedwali
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPasteReplaceModalOfficeId(sec.officeId);
+                              setPasteTableText(
+                                sec.rows
+                                  .map((r, i) =>
+                                    [
+                                      r.sn || i + 1,
+                                      r.tarehe,
+                                      r.tukio,
+                                      r.utekelezaji,
+                                      r.hatua,
+                                    ].join('\t'),
+                                  )
+                                  .join('\n'),
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 rounded-md"
+                          >
+                            <Upload className="w-3 h-3" />
+                            Badilisha Jedwali Lote
+                          </button>
+                          {!isEditingThis ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMergedOfficeId(sec.officeId);
+                                setEditingMergedRows(
+                                  sec.rows.map((r) => ({ ...r })),
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-md"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Hariri Mistari (Kimya)
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={savingMergedEdit}
+                                onClick={() =>
+                                  void persistSilentOfficeTableEdit(
+                                    sec.officeId,
+                                    editingMergedRows,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md"
+                              >
+                                <Save className="w-3 h-3" />
+                                {savingMergedEdit ? 'Inahifadhi...' : 'Hifadhi Kimya'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingMergedOfficeId(null);
+                                  setEditingMergedRows([]);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-100 rounded-md"
+                              >
+                                Ghairi
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {isEditingThis ? (
+                        <div className="space-y-2 font-sans border border-amber-300 bg-amber-50/40 rounded-lg p-3">
+                          <div className="overflow-x-auto">
+                            <table className="w-full border-collapse border border-slate-300 text-xs bg-white">
+                              <thead>
+                                <tr className="bg-slate-100">
+                                  <th className="border border-slate-300 px-2 py-1.5 w-10">S/N</th>
+                                  <th className="border border-slate-300 px-2 py-1.5 w-28">TAREHE</th>
+                                  <th className="border border-slate-300 px-2 py-1.5 w-44">TUKIO</th>
+                                  <th className="border border-slate-300 px-2 py-1.5">UTEKELEZAJI</th>
+                                  <th className="border border-slate-300 px-2 py-1.5 w-32">HATUA</th>
+                                  <th className="border border-slate-300 px-2 py-1.5 w-10">Futa</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {editingMergedRows.map((row, idx) => (
+                                  <tr key={idx} className="align-top">
+                                    <td className="border border-slate-300 px-2 py-1.5 text-center font-mono-tabular">
+                                      {idx + 1}
+                                    </td>
+                                    <td className="border border-slate-300 p-1">
+                                      <input
+                                        type="text"
+                                        value={row.tarehe}
+                                        onChange={(e) => {
+                                          const next = [...editingMergedRows];
+                                          next[idx] = { ...next[idx], tarehe: e.target.value };
+                                          setEditingMergedRows(next);
+                                        }}
+                                        className="w-full px-1.5 py-1 text-xs border border-slate-200 rounded"
+                                      />
+                                    </td>
+                                    <td className="border border-slate-300 p-1">
+                                      <textarea
+                                        rows={2}
+                                        value={row.tukio}
+                                        onChange={(e) => {
+                                          const next = [...editingMergedRows];
+                                          next[idx] = { ...next[idx], tukio: e.target.value };
+                                          setEditingMergedRows(next);
+                                        }}
+                                        className="w-full px-1.5 py-1 text-xs border border-slate-200 rounded"
+                                      />
+                                    </td>
+                                    <td className="border border-slate-300 p-1">
+                                      <textarea
+                                        rows={2}
+                                        value={row.utekelezaji}
+                                        onChange={(e) => {
+                                          const next = [...editingMergedRows];
+                                          next[idx] = {
+                                            ...next[idx],
+                                            utekelezaji: e.target.value,
+                                          };
+                                          setEditingMergedRows(next);
+                                        }}
+                                        className="w-full px-1.5 py-1 text-xs border border-slate-200 rounded"
+                                      />
+                                    </td>
+                                    <td className="border border-slate-300 p-1">
+                                      <input
+                                        type="text"
+                                        value={row.hatua}
+                                        onChange={(e) => {
+                                          const next = [...editingMergedRows];
+                                          next[idx] = { ...next[idx], hatua: e.target.value };
+                                          setEditingMergedRows(next);
+                                        }}
+                                        className="w-full px-1.5 py-1 text-xs border border-slate-200 rounded"
+                                      />
+                                    </td>
+                                    <td className="border border-slate-300 p-1 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditingMergedRows((prev) =>
+                                            prev.filter((_, i) => i !== idx),
+                                          )
+                                        }
+                                        className="p-1 text-red-600 hover:bg-red-50 rounded"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingMergedRows((prev) => [
+                                ...prev,
+                                {
+                                  sn: prev.length + 1,
+                                  tarehe: formatDisplayDateFromIso(getTodayIso()),
+                                  tukio: '',
+                                  utekelezaji: '',
+                                  hatua: 'Kwa taarifa',
+                                },
+                              ])
+                            }
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-white border border-blue-200 rounded-md hover:bg-blue-50"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Ongeza Mstari Mpya
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full border-collapse border border-black text-xs md:text-sm">
+                            <thead>
+                              <tr className="bg-slate-100">
+                                <th className="border border-black px-2 py-2 text-center w-12">
+                                  S/N
+                                </th>
+                                <th className="border border-black px-2 py-2 text-left w-28">
+                                  TAREHE
+                                </th>
+                                <th className="border border-black px-2 py-2 text-left w-48">
+                                  TUKIO
+                                </th>
+                                <th className="border border-black px-2 py-2 text-left">
+                                  UTEKELEZAJI
+                                </th>
+                                <th className="border border-black px-2 py-2 text-left w-32">
+                                  HATUA
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sec.rows.map((r, idx) => (
+                                <tr key={idx} className="align-top">
+                                  <td className="border border-black px-2 py-2 text-center">
+                                    {r.sn || idx + 1}
+                                  </td>
+                                  <td className="border border-black px-2 py-2 whitespace-nowrap">
+                                    {r.tarehe}
+                                  </td>
+                                  <td className="border border-black px-2 py-2">{r.tukio}</td>
+                                  <td className="border border-black px-2 py-2">{r.utekelezaji}</td>
+                                  <td className="border border-black px-2 py-2">{r.hatua}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="pt-6 text-sm leading-snug">
@@ -1260,6 +1910,100 @@ export const MonthlyReportsView: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Full-Table Copy & Replace Modal for Katibu Mkuu Mtendaji */}
+      {isAdmin && pasteReplaceModalOfficeId && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Badilisha Jedwali Kamili ·{' '}
+                  {offices.find((o) => o.id === pasteReplaceModalOfficeId)?.name}
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Bandika (Paste) jedwali kutoka Word/Excel (safu zilizotenganishwa na Tab au |):{' '}
+                  <span className="font-mono-tabular">S/N | TAREHE | TUKIO | UTEKELEZAJI | HATUA</span>.
+                  Ripoti ya ofisi husika na Ripoti Kuu zitasasishwa kimya kimya.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasteReplaceModalOfficeId(null)}
+                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <textarea
+              rows={8}
+              value={pasteTableText}
+              onChange={(e) => setPasteTableText(e.target.value)}
+              placeholder={'1\t02/12/2026\tKikao cha Kamati\tTumekaa kikao...\tKwa taarifa'}
+              className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
+            />
+
+            {parsedPasteRows.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-emerald-800">
+                  Muhtasari wa Mistari Iliyosomwa ({parsedPasteRows.length}):
+                </p>
+                <div className="max-h-52 overflow-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="bg-slate-50 sticky top-0">
+                      <tr>
+                        <th className="border-b border-slate-200 px-2 py-1.5 text-center">S/N</th>
+                        <th className="border-b border-slate-200 px-2 py-1.5 text-left">TAREHE</th>
+                        <th className="border-b border-slate-200 px-2 py-1.5 text-left">TUKIO</th>
+                        <th className="border-b border-slate-200 px-2 py-1.5 text-left">UTEKELEZAJI</th>
+                        <th className="border-b border-slate-200 px-2 py-1.5 text-left">HATUA</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {parsedPasteRows.map((r) => (
+                        <tr key={r.sn} className="border-b border-slate-100 align-top">
+                          <td className="px-2 py-1 text-center">{r.sn}</td>
+                          <td className="px-2 py-1 whitespace-nowrap">{r.tarehe}</td>
+                          <td className="px-2 py-1">{r.tukio}</td>
+                          <td className="px-2 py-1">{r.utekelezaji}</td>
+                          <td className="px-2 py-1">{r.hatua}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPasteReplaceModalOfficeId(null)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+              >
+                Ghairi
+              </button>
+              <button
+                type="button"
+                disabled={savingMergedEdit || parsedPasteRows.length === 0}
+                onClick={() =>
+                  void persistSilentOfficeTableEdit(
+                    pasteReplaceModalOfficeId,
+                    parsedPasteRows,
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-40"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingMergedEdit
+                  ? 'Inahifadhi...'
+                  : `Hifadhi Jedwali Jipya (${parsedPasteRows.length})`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

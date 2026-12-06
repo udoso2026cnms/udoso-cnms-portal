@@ -7,11 +7,13 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
+  Link2,
   Lock,
   Plus,
   Send,
   ShieldAlert,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   collection,
@@ -34,6 +36,7 @@ import type {
   DirectiveAnnouncement,
   DirectiveScope,
   DirectiveSourceType,
+  WhatsAppGroupsConfig,
 } from '../types/udoso';
 import { AdminPasswordModal } from './AdminPasswordModal';
 
@@ -84,16 +87,21 @@ export const DirectivesWhatsAppView: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // WhatsApp anti-duplication guard modal state
+  // WhatsApp anti-duplication guard & group links state
+  const [waGroupsConfig, setWaGroupsConfig] = useState<WhatsAppGroupsConfig | null>(null);
   const [shareModal, setShareModal] = useState<{
     directive: DirectiveAnnouncement;
-    groupKey: YearGroupKey;
+    initialGroupId?: string;
   } | null>(null);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [confirmedNotSharedExternally, setConfirmedNotSharedExternally] = useState(false);
   const [externalSharerMode, setExternalSharerMode] = useState(false);
   const [externalSharerName, setExternalSharerName] = useState('');
   const [externalSharedTime, setExternalSharedTime] = useState('');
   const [processingShare, setProcessingShare] = useState(false);
+  const [readyToOpenLinks, setReadyToOpenLinks] = useState<
+    Array<{ id: string; label: string; url: string; message: string }>
+  >([]);
   const [pendingDeleteDirective, setPendingDeleteDirective] =
     useState<DirectiveAnnouncement | null>(null);
 
@@ -122,8 +130,65 @@ export const DirectivesWhatsAppView: React.FC = () => {
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'directives'),
     );
-    return () => unsub();
+    const unsubWa = onSnapshot(
+      doc(db, 'settings', 'whatsappGroups'),
+      (snap) => {
+        if (snap.exists()) {
+          setWaGroupsConfig(snap.data() as WhatsAppGroupsConfig);
+        } else {
+          setWaGroupsConfig(null);
+        }
+      },
+      () => {},
+    );
+    return () => {
+      unsub();
+      unsubWa();
+    };
   }, [firebaseUser, userAccount?.active, userAccount?.emailLower, isAdmin]);
+
+  const integratedGroups = useMemo(() => {
+    const base: Array<{
+      id: string;
+      yearKey?: YearGroupKey;
+      label: string;
+      shortLabel: string;
+      url: string;
+    }> = [
+      {
+        id: 'year1',
+        yearKey: 'year1',
+        label: waGroupsConfig?.year1Name || CR_GROUPS[0].label,
+        shortLabel: 'Mwaka wa 1',
+        url: waGroupsConfig?.year1Url || '',
+      },
+      {
+        id: 'year2',
+        yearKey: 'year2',
+        label: waGroupsConfig?.year2Name || CR_GROUPS[1].label,
+        shortLabel: 'Mwaka wa 2',
+        url: waGroupsConfig?.year2Url || '',
+      },
+      {
+        id: 'year3',
+        yearKey: 'year3',
+        label: waGroupsConfig?.year3Name || CR_GROUPS[2].label,
+        shortLabel: 'Mwaka wa 3',
+        url: waGroupsConfig?.year3Url || '',
+      },
+    ];
+    for (const extra of waGroupsConfig?.extraGroups || []) {
+      if (extra.id && extra.label) {
+        base.push({
+          id: extra.id,
+          label: extra.label,
+          shortLabel: extra.label,
+          url: extra.url || '',
+        });
+      }
+    }
+    return base;
+  }, [waGroupsConfig]);
 
   const visibleDirectives = useMemo(() => {
     return directives.filter((d) => {
@@ -272,64 +337,151 @@ export const DirectivesWhatsAppView: React.FC = () => {
     };
   };
 
-  const openShareGuard = (directive: DirectiveAnnouncement, groupKey: YearGroupKey) => {
-    setShareModal({ directive, groupKey });
+  const isGroupShared = (d: DirectiveAnnouncement, groupId: string) => {
+    if (groupId === 'year1') return d.waYear1Shared;
+    if (groupId === 'year2') return d.waYear2Shared;
+    if (groupId === 'year3') return d.waYear3Shared;
+    return Array.isArray(d.waExtraSharedIds) && d.waExtraSharedIds.includes(groupId);
+  };
+
+  const triggerExternalUrl = (url: string) => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const openShareGuard = (directive: DirectiveAnnouncement, initialGroupId?: string) => {
+    const preselected: string[] = [];
+    if (initialGroupId && !isGroupShared(directive, initialGroupId)) {
+      preselected.push(initialGroupId);
+    } else {
+      for (const grp of integratedGroups) {
+        if (!isGroupShared(directive, grp.id)) {
+          preselected.push(grp.id);
+        }
+      }
+    }
+    setShareModal({ directive, initialGroupId });
+    setSelectedGroupIds(preselected);
     setConfirmedNotSharedExternally(false);
     setExternalSharerMode(false);
     setExternalSharerName('');
     setExternalSharedTime(formatNowSw());
   };
 
+  const toggleGroupSelection = (groupId: string) => {
+    setSelectedGroupIds((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
+    );
+  };
+
+  const buildDirectiveWhatsAppText = (
+    directive: DirectiveAnnouncement,
+    groupLabels: string[],
+  ) => {
+    const summaryText = directive.summary ? `\n\n${directive.summary}` : '';
+    const attachNote = directive.attachmentName
+      ? `\n\n📎 Kiambatanisho: ${directive.attachmentName}`
+      : '';
+    return `*UDOSO-CNMS · ${directive.title}*${summaryText}${attachNote}\n\n_(Limetumwa kwenda: ${groupLabels.join(', ')})_`;
+  };
+
+  const applyGroupsPatch = (
+    directive: DirectiveAnnouncement,
+    groupIds: string[],
+    sharerName: string,
+    timeLabel: string,
+    mode: 'system' | 'external',
+  ) => {
+    const updatePatch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    const extraToAdd: string[] = [];
+
+    for (const gid of groupIds) {
+      if (gid === 'year1' && !directive.waYear1Shared) {
+        updatePatch.waYear1Shared = true;
+        updatePatch.waYear1SharedBy = sharerName;
+        updatePatch.waYear1SharedAt = timeLabel;
+        updatePatch.waYear1Mode = mode;
+      } else if (gid === 'year2' && !directive.waYear2Shared) {
+        updatePatch.waYear2Shared = true;
+        updatePatch.waYear2SharedBy = sharerName;
+        updatePatch.waYear2SharedAt = timeLabel;
+        updatePatch.waYear2Mode = mode;
+      } else if (gid === 'year3' && !directive.waYear3Shared) {
+        updatePatch.waYear3Shared = true;
+        updatePatch.waYear3SharedBy = sharerName;
+        updatePatch.waYear3SharedAt = timeLabel;
+        updatePatch.waYear3Mode = mode;
+      } else if (gid !== 'year1' && gid !== 'year2' && gid !== 'year3') {
+        extraToAdd.push(gid);
+      }
+    }
+
+    if (extraToAdd.length > 0) {
+      const existingExtras = Array.isArray(directive.waExtraSharedIds)
+        ? directive.waExtraSharedIds
+        : [];
+      updatePatch.waExtraSharedIds = Array.from(
+        new Set([...existingExtras, ...extraToAdd]),
+      ).slice(0, 10);
+    }
+
+    return updatePatch;
+  };
+
   const handleConfirmSystemShare = async () => {
     if (!shareModal || !userAccount) return;
     if (!confirmedNotSharedExternally) return;
 
-    const { directive, groupKey } = shareModal;
-    const state = getGroupState(directive, groupKey);
-    if (state.shared) return; // Hard block if already shared
+    const { directive } = shareModal;
+    const validTargetIds = selectedGroupIds.filter((gid) => !isGroupShared(directive, gid));
+    if (validTargetIds.length === 0) return;
 
     setProcessingShare(true);
     const nowLabel = formatNowSw();
-    const updatePatch: Record<string, unknown> = {
-      updatedAt: serverTimestamp(),
-    };
-    if (groupKey === 'year1') {
-      updatePatch.waYear1Shared = true;
-      updatePatch.waYear1SharedBy = userAccount.fullName;
-      updatePatch.waYear1SharedAt = nowLabel;
-      updatePatch.waYear1Mode = 'system';
-    } else if (groupKey === 'year2') {
-      updatePatch.waYear2Shared = true;
-      updatePatch.waYear2SharedBy = userAccount.fullName;
-      updatePatch.waYear2SharedAt = nowLabel;
-      updatePatch.waYear2Mode = 'system';
-    } else {
-      updatePatch.waYear3Shared = true;
-      updatePatch.waYear3SharedBy = userAccount.fullName;
-      updatePatch.waYear3SharedAt = nowLabel;
-      updatePatch.waYear3Mode = 'system';
-    }
+    const updatePatch = applyGroupsPatch(
+      directive,
+      validTargetIds,
+      userAccount.fullName,
+      nowLabel,
+      'system',
+    );
 
     try {
       await updateDoc(doc(db, 'directives', directive.id), updatePatch);
 
-      const groupLabel = CR_GROUPS.find((g) => g.key === groupKey)?.label || '';
-      const whatsappMessage = `*UDOSO-CNMS · ${directive.title}*\n\n${directive.summary}\n\n_(Limetumwa kwenda: ${groupLabel})_`;
+      const targetGroups = integratedGroups.filter((g) => validTargetIds.includes(g.id));
+      const groupLabels = targetGroups.map((g) => g.label);
+      const whatsappMessage = buildDirectiveWhatsAppText(directive, groupLabels);
       await navigator.clipboard?.writeText(whatsappMessage).catch(() => {});
 
+      const launchItems = targetGroups.map((g) => ({
+        id: g.id,
+        label: g.label,
+        url: g.url ? g.url : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`,
+        message: whatsappMessage,
+      }));
+      setReadyToOpenLinks(launchItems);
+
       setStatusMsg(
-        `Imethibitishwa & imesajiliwa kwa ${groupLabel}. Ujumbe umenakiliwa (copied) — fungua WhatsApp chini kubandika na kutuma.`,
+        `Imethibitishwa kwa ${groupLabels.join(', ')}. Ujumbe umenakiliwa (copied) — ${
+          targetGroups[0]?.url
+            ? 'group husika limefunguliwa, bandika (Paste) na tuma!'
+            : 'fungua WhatsApp na bandika ujumbe.'
+        }`,
       );
       setShareModal(null);
 
-      // Trigger anchor click safely without window.open popup blocking
-      const link = document.createElement('a');
-      link.href = `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      // Open the first selected target group URL directly without popup blocking
+      if (launchItems.length === 1) {
+        triggerExternalUrl(launchItems[0].url);
+      }
     } catch (err) {
       console.error('Failed confirming system share:', err);
       setErrorMsg(
@@ -344,36 +496,23 @@ export const DirectivesWhatsAppView: React.FC = () => {
 
   const handleRecordExternalShare = async () => {
     if (!shareModal || !externalSharerName.trim()) return;
-    const { directive, groupKey } = shareModal;
-    setProcessingShare(true);
+    const { directive } = shareModal;
+    const validTargetIds = selectedGroupIds.filter((gid) => !isGroupShared(directive, gid));
+    if (validTargetIds.length === 0) return;
 
-    const updatePatch: Record<string, unknown> = {
-      updatedAt: serverTimestamp(),
-    };
+    setProcessingShare(true);
     const sharer = externalSharerName.trim();
     const timeLabel = externalSharedTime.trim() || formatNowSw();
-
-    if (groupKey === 'year1') {
-      updatePatch.waYear1Shared = true;
-      updatePatch.waYear1SharedBy = sharer;
-      updatePatch.waYear1SharedAt = timeLabel;
-      updatePatch.waYear1Mode = 'external';
-    } else if (groupKey === 'year2') {
-      updatePatch.waYear2Shared = true;
-      updatePatch.waYear2SharedBy = sharer;
-      updatePatch.waYear2SharedAt = timeLabel;
-      updatePatch.waYear2Mode = 'external';
-    } else {
-      updatePatch.waYear3Shared = true;
-      updatePatch.waYear3SharedBy = sharer;
-      updatePatch.waYear3SharedAt = timeLabel;
-      updatePatch.waYear3Mode = 'external';
-    }
+    const updatePatch = applyGroupsPatch(directive, validTargetIds, sharer, timeLabel, 'external');
 
     try {
       await updateDoc(doc(db, 'directives', directive.id), updatePatch);
+      const labels = integratedGroups
+        .filter((g) => validTargetIds.includes(g.id))
+        .map((g) => g.shortLabel)
+        .join(', ');
       setStatusMsg(
-        `Kumbukumbu imefungwa: Tayari lilitumwa nje ya mfumo na ${sharer} (${timeLabel}). Hakuna atakayetuma tena.`,
+        `Kumbukumbu imefungwa (${labels}): Tayari lilitumwa nje ya mfumo na ${sharer} (${timeLabel}).`,
       );
       setShareModal(null);
     } catch (err) {
@@ -448,6 +587,98 @@ export const DirectivesWhatsAppView: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {/* Integrated WhatsApp Groups Quick-Access Strip */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Link2 className="w-4 h-4 text-emerald-700" />
+            <h2 className="text-xs font-bold text-slate-900">
+              Magroup ya WhatsApp Yaliyounganishwa (CRs Mwaka 1, 2, 3{integratedGroups.length > 3 ? ` & ${integratedGroups.length - 3} Mengine` : ''})
+            </h2>
+          </div>
+          {!waGroupsConfig?.year1Url && !waGroupsConfig?.year2Url && !waGroupsConfig?.year3Url && (
+            <span className="text-[11px] text-amber-800">
+              {isAdmin
+                ? 'Admin: Fungua Admin & Nembo Kuu -> Magroup ya WhatsApp uweke link rasmi za magroup.'
+                : 'Admin hajaweka link za magroup bado — unaweza kutuma kupitia WhatsApp ya kawaida.'}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+          {integratedGroups.map((grp) => (
+            <div
+              key={grp.id}
+              className="border border-slate-200 rounded-lg px-3 py-2 bg-slate-50/70 flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-900 truncate">{grp.shortLabel}</p>
+                <p className="text-[10px] text-slate-500 truncate">
+                  {grp.url ? 'Link Imeunganishwa' : 'Link haijawekwa'}
+                </p>
+              </div>
+              {grp.url ? (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(grp.url);
+                      setStatusMsg(`Link ya ${grp.shortLabel} imenakiliwa.`);
+                    }}
+                    title="Nakili link ya group"
+                    className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded-md hover:bg-slate-100"
+                  >
+                    <Copy className="w-3 h-3" />
+                  </button>
+                  <a
+                    href={grp.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    Fungua
+                  </a>
+                </div>
+              ) : (
+                <span className="text-[10px] text-slate-400 shrink-0">—</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Multi-Group Ready-to-Open Bar after Confirming Multiple Groups */}
+      {readyToOpenLinks.length > 0 && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-emerald-950">
+              Ujumbe umenakiliwa! Bofya kufungua group husika na ubandike (Paste) ujumbe moja kwa moja:
+            </p>
+            <button
+              type="button"
+              onClick={() => setReadyToOpenLinks([])}
+              className="text-[11px] font-semibold text-emerald-800 hover:underline"
+            >
+              Funga
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {readyToOpenLinks.map((lnk) => (
+              <a
+                key={lnk.id}
+                href={lnk.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Fungua {lnk.label}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
 
       {statusMsg && (
         <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
@@ -680,30 +911,43 @@ export const DirectivesWhatsAppView: React.FC = () => {
                   </div>
                 )}
 
-                {/* WhatsApp CR Group Anti-Duplication Status & Share Controls */}
+                {/* WhatsApp CR Group Anti-Duplication Status & Selective Multi-Group Share Controls */}
                 <div className="pt-3 border-t border-slate-200">
-                  <div className="flex items-center justify-between mb-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                     <p className="text-xs font-semibold text-slate-800">
-                      Hali ya Usambazaji kwenye Magroup ya WhatsApp ya CRs (Mwaka 1, 2, 3)
+                      Hali ya Usambazaji kwenye Magroup ya WhatsApp (Mwaka 1, 2, 3{integratedGroups.length > 3 ? ` + ${integratedGroups.length - 3}` : ''})
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(
-                          `*${item.title}*\n\n${item.summary}`,
-                        );
-                        setStatusMsg('Maandishi ya tangazo yamenakiliwa.');
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
-                    >
-                      <Copy className="w-3 h-3" />
-                      Nakili Ujumbe
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(
+                            `*${item.title}*\n\n${item.summary}`,
+                          );
+                          setStatusMsg('Maandishi ya tangazo yamenakiliwa.');
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                      >
+                        <Copy className="w-3 h-3" />
+                        Nakili Ujumbe
+                      </button>
+                      {integratedGroups.some((g) => !isGroupShared(item, g.id)) && (
+                        <button
+                          type="button"
+                          onClick={() => openShareGuard(item)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          Chagua Magroup &amp; Tuma
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     {CR_GROUPS.map((grp) => {
                       const state = getGroupState(item, grp.key);
+                      const configuredGrp = integratedGroups.find((g) => g.id === grp.key);
 
                       return (
                         <div
@@ -761,13 +1005,39 @@ export const DirectivesWhatsAppView: React.FC = () => {
                               className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
-                              Tuma Kwenye WhatsApp
+                              {configuredGrp?.url ? `Tuma (${grp.shortLabel})` : 'Tuma Kwenye WhatsApp'}
                             </button>
                           )}
                         </div>
                       );
                     })}
                   </div>
+                  {integratedGroups.length > 3 && (
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {integratedGroups.slice(3).map((extra) => {
+                        const shared = isGroupShared(item, extra.id);
+                        return shared ? (
+                          <span
+                            key={extra.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            {extra.label}: Tayari
+                          </span>
+                        ) : (
+                          <button
+                            key={extra.id}
+                            type="button"
+                            onClick={() => openShareGuard(item, extra.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            Tuma {extra.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -775,26 +1045,63 @@ export const DirectivesWhatsAppView: React.FC = () => {
         </div>
       )}
 
-      {/* Mandatory Anti-Duplication Pre-Send Verification Modal */}
+      {/* Selective Multi-Group Share & Anti-Duplication Verification Modal */}
       {shareModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-lg w-full bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+          <div className="max-w-lg w-full max-h-[92vh] overflow-y-auto bg-white border border-slate-200 rounded-xl p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Uhakiki Kabla ya Kutuma ({CR_GROUPS.find((g) => g.key === shareModal.groupKey)?.label})
+                  Chagua Magroup ya WhatsApp &amp; Uhakiki
                 </h2>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Ili kuzuia aibu na majirudio ya matangazo kwenye magroup ya CRs, mfumo unakataza kutuma mpaka ujihakikishie tangazo hili halijatumwa tayari nje ya mfumo.
+                  Chagua group moja au zaidi unayotaka kutuma tangazo hili. Mfumo utakunakilia ujumbe na kufungua group ulilolichagua moja kwa moja, huku ukizuia majirudio.
                 </p>
               </div>
             </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-800">
               Tangazo: <span className="font-semibold">{shareModal.directive.title}</span>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-900">
+                Magroup Yatakayopokea Tangazo Hili:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {integratedGroups.map((grp) => {
+                  const alreadyShared = isGroupShared(shareModal.directive, grp.id);
+                  const checked = !alreadyShared && selectedGroupIds.includes(grp.id);
+                  return (
+                    <label
+                      key={grp.id}
+                      className={`flex items-center justify-between gap-2 p-2.5 border rounded-lg text-xs ${
+                        alreadyShared
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900 opacity-75 cursor-not-allowed'
+                          : checked
+                            ? 'bg-blue-50 border-blue-300 text-slate-900 cursor-pointer'
+                            : 'bg-white border-slate-200 text-slate-700 cursor-pointer hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          disabled={alreadyShared}
+                          checked={checked}
+                          onChange={() => toggleGroupSelection(grp.id)}
+                        />
+                        <span className="font-semibold truncate">{grp.shortLabel}</span>
+                      </span>
+                      <span className="text-[10px] shrink-0">
+                        {alreadyShared ? 'Tayari' : grp.url ? 'Link ipo' : 'WA'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-3">
@@ -810,7 +1117,7 @@ export const DirectivesWhatsAppView: React.FC = () => {
                 />
                 <div className="text-xs">
                   <p className="font-semibold text-slate-900">
-                    Nimefuatilia kwenye group husika na halijatumwa bado
+                    Nimefuatilia kwenye magroup yaliyochaguliwa na halijatumwa bado
                   </p>
                   <p className="text-slate-500 mt-0.5">
                     Thibitisha hapa chini ili uweze kulisambaza na jina lako lisajiliwe.
@@ -831,7 +1138,7 @@ export const DirectivesWhatsAppView: React.FC = () => {
                 />
                 <div className="text-xs">
                   <p className="font-semibold text-slate-900">
-                    Tayari lilitumwa kwenye group hili nje ya mfumo
+                    Tayari lilitumwa kwenye magroup haya nje ya mfumo
                   </p>
                   <p className="text-slate-500 mt-0.5">
                     Sajili jina la aliyetuma na muda wake ili viongozi wengine wazuiwe kulirudia.
@@ -850,8 +1157,7 @@ export const DirectivesWhatsAppView: React.FC = () => {
                     className="mt-0.5"
                   />
                   <span className="text-xs font-medium text-blue-950">
-                    Nimejiridhisha kikamilifu kuwa tangazo hili halijatumwa bado kwenye{' '}
-                    {CR_GROUPS.find((g) => g.key === shareModal.groupKey)?.label}, na nikilituma liandikwe kwa jina langu ({userAccount?.fullName}).
+                    Nimejiridhisha kuwa tangazo hili halijatumwa kwenye magroup {selectedGroupIds.length} niliyoyachagua, na nikilituma liandikwe kwa jina langu ({userAccount?.fullName}).
                   </span>
                 </label>
 
@@ -865,12 +1171,20 @@ export const DirectivesWhatsAppView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    disabled={!confirmedNotSharedExternally || processingShare}
+                    disabled={
+                      !confirmedNotSharedExternally ||
+                      selectedGroupIds.length === 0 ||
+                      processingShare
+                    }
                     onClick={() => void handleConfirmSystemShare()}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {!confirmedNotSharedExternally && <Lock className="w-3.5 h-3.5" />}
-                    {processingShare ? 'Inatuma...' : 'Thibitisha & Tuma WhatsApp'}
+                    {(!confirmedNotSharedExternally || selectedGroupIds.length === 0) && (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                    {processingShare
+                      ? 'Inatuma...'
+                      : `Thibitisha & Tuma (${selectedGroupIds.length})`}
                   </button>
                 </div>
               </div>
@@ -909,12 +1223,16 @@ export const DirectivesWhatsAppView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    disabled={!externalSharerName.trim() || processingShare}
+                    disabled={
+                      !externalSharerName.trim() ||
+                      selectedGroupIds.length === 0 ||
+                      processingShare
+                    }
                     onClick={() => void handleRecordExternalShare()}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-50"
                   >
                     <AlertOctagon className="w-3.5 h-3.5" />
-                    Funga Group (Tayari Lilitumwa)
+                    Funga Magroup ({selectedGroupIds.length})
                   </button>
                 </div>
               </div>

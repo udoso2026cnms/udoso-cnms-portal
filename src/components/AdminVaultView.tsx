@@ -3,10 +3,13 @@ import {
   CheckCircle2,
   Database,
   Eraser,
+  Link2,
+  Plus,
   QrCode,
   Save,
   Sparkles,
   Stamp,
+  Trash2,
   Upload,
   UserCheck,
   Users,
@@ -44,7 +47,16 @@ import {
   type InkStyle,
 } from '../lib/imageUtils';
 import { buildOfficeContactsQrText, generateQrDataUrl } from '../lib/qrContacts';
-import type { AccessRequest, LeaderPrivateContact } from '../types/udoso';
+import {
+  DEFAULT_PUBLIC_PORTAL_URL,
+  normalizePortalBaseUrl,
+} from '../lib/portalUrl';
+import type {
+  AccessRequest,
+  LeaderPrivateContact,
+  WhatsAppGroupLinkItem,
+  WhatsAppGroupsConfig,
+} from '../types/udoso';
 import { AdminArchiveManager } from './AdminArchiveManager';
 import { UdomEmblem, UdosoEmblem } from './InstitutionalEmblems';
 import { OfficialHeaderBar } from './OfficialHeaderBar';
@@ -67,6 +79,9 @@ export const AdminVaultView: React.FC = () => {
   const [footerLine2, setFooterLine2] = useState(branding.footerLine2);
   const [footerContact, setFooterContact] = useState(branding.footerContact);
   const [academicYear, setAcademicYear] = useState(branding.academicYear);
+  const [publicPortalUrl, setPublicPortalUrl] = useState(
+    branding.publicPortalUrl || DEFAULT_PUBLIC_PORTAL_URL,
+  );
   const [udomLogo, setUdomLogo] = useState(branding.udomLogoDataUrl || '');
   const [udosoLogo, setUdosoLogo] = useState(branding.udosoLogoDataUrl || '');
   const [headerBarColors, setHeaderBarColors] = useState<string[]>(
@@ -92,18 +107,29 @@ export const AdminVaultView: React.FC = () => {
   const [syncingReports, setSyncingReports] = useState(false);
   const [accessRequests, setAccessRequests] = useState<AccessRequest[]>([]);
   const [activeSubTab, setActiveSubTab] = useState<
-    'logos' | 'leaders' | 'offices' | 'archive' | 'cleanup' | 'requests'
+    'logos' | 'leaders' | 'offices' | 'whatsapp' | 'archive' | 'cleanup' | 'requests'
   >('leaders');
   const [signatureInkStyle, setSignatureInkStyle] = useState<InkStyle>('original');
   const [stampSensitivity, setStampSensitivity] = useState<number>(58);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // WhatsApp Group Links config state
+  const [waYear1Name, setWaYear1Name] = useState('Group la CRs Mwaka wa Kwanza');
+  const [waYear1Url, setWaYear1Url] = useState('');
+  const [waYear2Name, setWaYear2Name] = useState('Group la CRs Mwaka wa Pili');
+  const [waYear2Url, setWaYear2Url] = useState('');
+  const [waYear3Name, setWaYear3Name] = useState('Group la CRs Mwaka wa Tatu');
+  const [waYear3Url, setWaYear3Url] = useState('');
+  const [waExtraGroups, setWaExtraGroups] = useState<WhatsAppGroupLinkItem[]>([]);
+  const [savingWaGroups, setSavingWaGroups] = useState(false);
+
   useEffect(() => {
     setFooterLine1(branding.footerLine1);
     setFooterLine2(branding.footerLine2);
     setFooterContact(branding.footerContact);
     setAcademicYear(branding.academicYear);
+    setPublicPortalUrl(branding.publicPortalUrl || DEFAULT_PUBLIC_PORTAL_URL);
     setUdomLogo(branding.udomLogoDataUrl || '');
     setUdosoLogo(branding.udosoLogoDataUrl || '');
     if (branding.headerBarColors && branding.headerBarColors.length === 5) {
@@ -151,7 +177,25 @@ export const AdminVaultView: React.FC = () => {
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'accessRequests'),
     );
-    return () => unsub();
+    const unsubWa = onSnapshot(
+      doc(db, 'settings', 'whatsappGroups'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const cfg = snap.data() as WhatsAppGroupsConfig;
+        if (cfg.year1Name) setWaYear1Name(cfg.year1Name);
+        setWaYear1Url(cfg.year1Url || '');
+        if (cfg.year2Name) setWaYear2Name(cfg.year2Name);
+        setWaYear2Url(cfg.year2Url || '');
+        if (cfg.year3Name) setWaYear3Name(cfg.year3Name);
+        setWaYear3Url(cfg.year3Url || '');
+        setWaExtraGroups(Array.isArray(cfg.extraGroups) ? cfg.extraGroups : []);
+      },
+      () => {},
+    );
+    return () => {
+      unsub();
+      unsubWa();
+    };
   }, [isAdmin]);
 
   if (!isAdmin) {
@@ -197,11 +241,14 @@ export const AdminVaultView: React.FC = () => {
     setBrandingFeedback(null);
     setErrorMessage(null);
     try {
+      const cleanedPublicUrl =
+        normalizePortalBaseUrl(publicPortalUrl) || DEFAULT_PUBLIC_PORTAL_URL;
       const payload: Record<string, unknown> = {
         footerLine1: footerLine1.trim(),
         footerLine2: footerLine2.trim(),
         footerContact: footerContact.trim(),
         academicYear: academicYear.trim() || '2026/2027',
+        publicPortalUrl: cleanedPublicUrl,
         headerBarColors:
           headerBarColors.length === 5 ? headerBarColors : [...DEFAULT_HEADER_BAR_COLORS],
         headerBarHeightPx: Math.max(1, Math.min(12, Math.round(headerBarHeightPx || 3))),
@@ -212,7 +259,8 @@ export const AdminVaultView: React.FC = () => {
       if (udomLogo) payload.udomLogoDataUrl = udomLogo;
       if (udosoLogo) payload.udosoLogoDataUrl = udosoLogo;
       await setDoc(doc(db, 'settings', 'branding'), payload, { merge: true });
-      setBrandingFeedback('Nembo, mstari wa kichwa na taarifa za footer zimehifadhiwa rasmi.');
+      setPublicPortalUrl(cleanedPublicUrl);
+      setBrandingFeedback('Nembo, mstari wa kichwa, link ya umma na taarifa za footer zimehifadhiwa rasmi.');
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Imeshindwa kuhifadhi mipangilio ya nembo.',
@@ -503,6 +551,45 @@ export const AdminVaultView: React.FC = () => {
     }
   };
 
+  const handleSaveWhatsAppGroups = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser) return;
+    setSavingWaGroups(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const cleanedExtras = waExtraGroups
+        .filter((g) => g.label.trim().length >= 2 && g.url.trim().length >= 5)
+        .slice(0, 6)
+        .map((g, idx) => ({
+          id: g.id || `grp_${idx + 1}`,
+          label: g.label.trim().slice(0, 80),
+          url: g.url.trim().slice(0, 280),
+        }));
+
+      await setDoc(doc(db, 'settings', 'whatsappGroups'), {
+        year1Name: waYear1Name.trim() || 'Group la CRs Mwaka wa Kwanza',
+        year1Url: waYear1Url.trim(),
+        year2Name: waYear2Name.trim() || 'Group la CRs Mwaka wa Pili',
+        year2Url: waYear2Url.trim(),
+        year3Name: waYear3Name.trim() || 'Group la CRs Mwaka wa Tatu',
+        year3Url: waYear3Url.trim(),
+        extraGroups: cleanedExtras,
+        updatedByUid: firebaseUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setStatusMessage(
+        'Link za magroup ya WhatsApp (Mwaka 1, 2, 3 na magroup mengine) zimehifadhiwa kikamilifu kwa viongozi wote.',
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Imeshindwa kuhifadhi link za WhatsApp.',
+      );
+    } finally {
+      setSavingWaGroups(false);
+    }
+  };
+
   const handleApproveRequest = async (req: AccessRequest) => {
     const leader = leaders.find((l) => l.id === req.requestedLeaderId);
     if (!leader) return;
@@ -610,6 +697,17 @@ export const AdminVaultView: React.FC = () => {
               }`}
             >
               Mihuri ya Ofisi (8) &amp; QR
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('whatsapp')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                activeSubTab === 'whatsapp'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Magroup ya WhatsApp
             </button>
             <button
               type="button"
@@ -766,6 +864,21 @@ export const AdminVaultView: React.FC = () => {
                 onChange={(e) => setAcademicYear(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900"
               />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Link Kuu ya Portal ya Umma (GitHub Pages / Domain ya QR Codes za Vikao)
+              </label>
+              <input
+                type="url"
+                value={publicPortalUrl}
+                onChange={(e) => setPublicPortalUrl(e.target.value)}
+                placeholder="https://udoso2026cnms.github.io/udoso-cnms-portal/"
+                className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                QR Codes zote za Vikao na Live Presentation zitatumia anuani hii ya umma ili wanafunzi na viongozi wafungue moja kwa moja bila kuhitaji ruhusa ya ziada.
+              </p>
             </div>
           </div>
 
@@ -1216,6 +1329,208 @@ export const AdminVaultView: React.FC = () => {
           })}
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'whatsapp' && (
+        <form
+          onSubmit={handleSaveWhatsAppGroups}
+          className="bg-white border border-slate-200 rounded-xl p-6 space-y-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <Link2 className="w-4 h-4 text-emerald-700" />
+                <h2 className="text-sm font-bold text-slate-900">
+                  Link za Magroup ya WhatsApp (Mwaka wa 1, 2, 3 &amp; Mengi Zaidi)
+                </h2>
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                Bandika link rasmi ya mwaliko (`https://chat.whatsapp.com/...`) kwa kila group ili kiongozi anapobofya kutuma tangazo lifungue moja kwa moja group husika bila kutafuta mwenyewe.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50">
+              <p className="text-xs font-bold text-slate-900">1. Mwaka wa Kwanza</p>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Jina la Group
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={waYear1Name}
+                  onChange={(e) => setWaYear1Name(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Link ya Group la WhatsApp
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://chat.whatsapp.com/..."
+                  value={waYear1Url}
+                  onChange={(e) => setWaYear1Url(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50">
+              <p className="text-xs font-bold text-slate-900">2. Mwaka wa Pili</p>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Jina la Group
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={waYear2Name}
+                  onChange={(e) => setWaYear2Name(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Link ya Group la WhatsApp
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://chat.whatsapp.com/..."
+                  value={waYear2Url}
+                  onChange={(e) => setWaYear2Url(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50">
+              <p className="text-xs font-bold text-slate-900">3. Mwaka wa Tatu</p>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Jina la Group
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={waYear3Name}
+                  onChange={(e) => setWaYear3Name(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Link ya Group la WhatsApp
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://chat.whatsapp.com/..."
+                  value={waYear3Url}
+                  onChange={(e) => setWaYear3Url(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-900">
+                  Magroup ya Ziada (Hiari — mfano Viongozi CNMS, Mwaka wa 4)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Unaweza kuongeza hadi magroup 6 mengine ya WhatsApp yakiwa tayari kwa kuchaguliwa wakati wa kutuma tangazo.
+                </p>
+              </div>
+              {waExtraGroups.length < 6 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWaExtraGroups((prev) => [
+                      ...prev,
+                      { id: `extra_${Date.now()}`, label: '', url: '' },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Ongeza Group
+                </button>
+              )}
+            </div>
+
+            {waExtraGroups.map((grp, idx) => (
+              <div
+                key={grp.id || idx}
+                className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end border border-slate-200 rounded-lg p-3"
+              >
+                <div className="md:col-span-5">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Jina la Group
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Mfano: Group la Wabunge / CRs Wote"
+                    value={grp.label}
+                    onChange={(e) =>
+                      setWaExtraGroups((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, label: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="md:col-span-6">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Link ya Group (URL)
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://chat.whatsapp.com/..."
+                    value={grp.url}
+                    onChange={(e) =>
+                      setWaExtraGroups((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, url: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="md:col-span-1 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWaExtraGroups((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="p-2 text-red-700 hover:bg-red-50 border border-slate-200 rounded-lg"
+                    title="Ondoa group"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingWaGroups}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              {savingWaGroups ? 'Inahifadhi...' : 'Hifadhi Link za Magroup'}
+            </button>
+          </div>
+        </form>
       )}
 
       {activeSubTab === 'archive' && <AdminArchiveManager mode="export" />}

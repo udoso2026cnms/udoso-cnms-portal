@@ -110,4 +110,31 @@ export const DIRTY_DOZEN_CASES = [
     operation: 'get',
     expected: 'PERMISSION_DENIED',
   },
+  {
+    name: '17. Blanket List Scrape on publicMeetings or meeting responses',
+    collection: 'publicMeetings',
+    operation: 'list',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '18. Post-Deadline Activity Log Tampering by non-admin',
+    collection: 'activityLogs/log_after_deadline',
+    operation: 'create',
+    reportSettingsClosed: true,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '19. Offline Live Presentation Slide Leakage when isLive == false',
+    collection: 'publicPresentations/mtg_1/slides/slide_0',
+    operation: 'get',
+    isLive: false,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '20. Spoofed OfficeId on Public Meeting RSVP Response',
+    collection: 'meetings/mtg_elimu/responses/resp_1',
+    operation: 'create',
+    payloadOfficeId: 'fedha_mikopo',
+    expected: 'PERMISSION_DENIED',
+  },
 ];

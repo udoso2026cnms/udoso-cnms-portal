@@ -1,6 +1,7 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import {
   Award,
+  CalendarDays,
   ClipboardList,
   FileSpreadsheet,
   LayoutDashboard,
@@ -13,6 +14,8 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { UdomEmblem } from './components/InstitutionalEmblems';
 import { LoginGate } from './components/LoginGate';
+import type { MeetingStudioPrefill } from './components/MeetingsView';
+import { NotificationsManager } from './components/NotificationsManager';
 import type { NavTab } from './components/OverviewDashboard';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import type { OfficeId } from './types/udoso';
@@ -40,6 +43,17 @@ const CongratsPosterStudio = lazy(() =>
 );
 const AdminVaultView = lazy(() =>
   import('./components/AdminVaultView').then((m) => ({ default: m.AdminVaultView })),
+);
+const MeetingsView = lazy(() =>
+  import('./components/MeetingsView').then((m) => ({ default: m.MeetingsView })),
+);
+const PublicMeetingPage = lazy(() =>
+  import('./components/PublicMeetingPage').then((m) => ({ default: m.PublicMeetingPage })),
+);
+const PublicLivePresentationPage = lazy(() =>
+  import('./components/PublicLivePresentationPage').then((m) => ({
+    default: m.PublicLivePresentationPage,
+  })),
 );
 const ProfileModal = lazy(() =>
   import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
@@ -78,6 +92,12 @@ const MainShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [meetingStudioPrefill, setMeetingStudioPrefill] =
+    useState<MeetingStudioPrefill | null>(null);
+
+  const handleConsumePrefill = useCallback(() => {
+    setMeetingStudioPrefill(null);
+  }, []);
 
   if (!authReady || loadingAccount) {
     return (
@@ -117,6 +137,11 @@ const MainShell: React.FC = () => {
       id: 'announcement_studio',
       label: 'Studio ya Tangazo',
       icon: <Megaphone className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'meetings',
+      label: 'Vikao & Agenda',
+      icon: <CalendarDays className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'reports',
@@ -379,6 +404,13 @@ const MainShell: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => handleSelectNav('meetings')}
+              className="hover:text-slate-900 whitespace-nowrap shrink-0"
+            >
+              Vikao
+            </button>
+            <button
+              type="button"
               onClick={() => handleSelectNav('reports')}
               className="hover:text-slate-900 whitespace-nowrap shrink-0"
             >
@@ -394,6 +426,7 @@ const MainShell: React.FC = () => {
           </div>
 
           <div className="shrink-0 flex items-center gap-1.5 sm:gap-2.5">
+            <NotificationsManager onNavigate={handleSelectNav} />
             <button
               type="button"
               onClick={() => handleSelectNav('reports')}
@@ -429,7 +462,21 @@ const MainShell: React.FC = () => {
           <Suspense fallback={<TabLoadingFallback />}>
             {activeTab === 'overview' && <OverviewDashboard onNavigate={handleSelectNav} />}
             {activeTab === 'directives' && <DirectivesWhatsAppView />}
-            {activeTab === 'announcement_studio' && <OfficialAnnouncementStudio />}
+            {activeTab === 'announcement_studio' && (
+              <OfficialAnnouncementStudio
+                prefillDraft={meetingStudioPrefill}
+                onConsumePrefill={handleConsumePrefill}
+              />
+            )}
+            {activeTab === 'meetings' && (
+              <MeetingsView
+                onOpenAnnouncementStudio={(prefill) => {
+                  setMeetingStudioPrefill(prefill);
+                  setActiveTab('announcement_studio');
+                }}
+                onNavigateDirectives={() => setActiveTab('directives')}
+              />
+            )}
             {activeTab === 'reports' && <MonthlyReportsView />}
             {activeTab === 'congrats' && <CongratsPosterStudio />}
             {activeTab === 'admin' && <AdminVaultView />}
@@ -446,7 +493,77 @@ const MainShell: React.FC = () => {
   );
 };
 
+function detectPublicQrRoute(): { type: 'meeting' | 'live'; id: string } | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const liveId = params.get('live')?.trim();
+    if (liveId) return { type: 'live', id: liveId };
+    const meetingId = params.get('meeting')?.trim();
+    if (meetingId) return { type: 'meeting', id: meetingId };
+
+    // Fallback: parse query params embedded in hash (e.g. #/?meeting=...)
+    const hash = window.location.hash || '';
+    const qIdx = hash.indexOf('?');
+    if (qIdx !== -1) {
+      const hashParams = new URLSearchParams(hash.slice(qIdx));
+      const hLive = hashParams.get('live')?.trim();
+      if (hLive) return { type: 'live', id: hLive };
+      const hMeeting = hashParams.get('meeting')?.trim();
+      if (hMeeting) return { type: 'meeting', id: hMeeting };
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return null;
+}
+
 export default function App() {
+  const [publicRoute, setPublicRoute] = useState<{
+    type: 'meeting' | 'live';
+    id: string;
+  } | null>(() => detectPublicQrRoute());
+
+  const handleOpenPortalLogin = () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('meeting');
+      url.searchParams.delete('live');
+      if (url.hash.includes('meeting=') || url.hash.includes('live=')) {
+        url.hash = '';
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore history errors
+    }
+    setPublicRoute(null);
+  };
+
+  if (publicRoute?.type === 'meeting') {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<TabLoadingFallback />}>
+          <PublicMeetingPage
+            meetingId={publicRoute.id}
+            onOpenPortalLogin={handleOpenPortalLogin}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
+  if (publicRoute?.type === 'live') {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<TabLoadingFallback />}>
+          <PublicLivePresentationPage
+            meetingId={publicRoute.id}
+            onOpenPortalLogin={handleOpenPortalLogin}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <AuthProvider>

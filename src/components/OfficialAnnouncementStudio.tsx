@@ -132,7 +132,20 @@ const RenderSegments: React.FC<{ segments?: RichTextSegment[] }> = ({ segments =
   </>
 );
 
-export const OfficialAnnouncementStudio: React.FC = () => {
+export interface OfficialAnnouncementStudioProps {
+  prefillDraft?: {
+    title: string;
+    htmlBody: string;
+    customQrDataUrl: string;
+    customQrCaption: string;
+  } | null;
+  onConsumePrefill?: () => void;
+}
+
+export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProps> = ({
+  prefillDraft,
+  onConsumePrefill,
+}) => {
   const {
     firebaseUser,
     userAccount,
@@ -213,6 +226,8 @@ export const OfficialAnnouncementStudio: React.FC = () => {
   const [downloading, setDownloading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [fallbackGavanaQr, setFallbackGavanaQr] = useState<string>('');
+  const [customQrDataUrl, setCustomQrDataUrl] = useState<string>('');
+  const [customQrCaption, setCustomQrCaption] = useState<string>('');
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
@@ -247,6 +262,23 @@ export const OfficialAnnouncementStudio: React.FC = () => {
       editorRef.current.innerHTML = DEFAULT_HTML_BODY;
     }
   }, []);
+
+  useEffect(() => {
+    if (!prefillDraft) return;
+    setActiveDocId(null);
+    setTitle(prefillDraft.title);
+    setBlocks(parseRichHtmlToBlocks(prefillDraft.htmlBody));
+    if (editorRef.current) {
+      editorRef.current.innerHTML = prefillDraft.htmlBody;
+    }
+    setCustomQrDataUrl(prefillDraft.customQrDataUrl || '');
+    setCustomQrCaption(prefillDraft.customQrCaption || '');
+    setIncludeQr(true);
+    setFeedback(
+      'Taarifa na QR Code ya Kikao zimeingizwa kwenye Studio! Hariri ukipenda, kisha hifadhi au tuma kwa Viongozi / CRs.',
+    );
+    onConsumePrefill?.();
+  }, [prefillDraft, onConsumePrefill]);
 
   useEffect(() => {
     let cancelled = false;
@@ -288,6 +320,7 @@ export const OfficialAnnouncementStudio: React.FC = () => {
     officeThemes.find((t) => t.id === selectedThemeId) || officeThemes[0];
   const officeAsset = officeAssets[effectiveOfficeId];
   const resolvedFooterQr =
+    customQrDataUrl ||
     officeAsset?.qrBarcodeDataUrl ||
     officeAssets['ofisi_ya_gavana']?.qrBarcodeDataUrl ||
     fallbackGavanaQr;
@@ -1837,15 +1870,29 @@ export const OfficialAnnouncementStudio: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-5 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeQr}
                   onChange={(e) => setIncludeQr(e.target.checked)}
                 />
-                Weka Barcode/QR ya Mawasiliano Chini
+                {customQrDataUrl
+                  ? 'Weka QR Code ya Kikao Chini (Kutoka Kikao)'
+                  : 'Weka Barcode/QR ya Mawasiliano Chini'}
               </label>
+              {customQrDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomQrDataUrl('');
+                    setCustomQrCaption('');
+                  }}
+                  className="text-[11px] font-medium text-blue-900 hover:underline"
+                >
+                  Rejesha QR ya Ofisi
+                </button>
+              )}
             </div>
           </div>
 
@@ -2276,12 +2323,22 @@ export const OfficialAnnouncementStudio: React.FC = () => {
                         <p>{branding.footerContact}</p>
                       </div>
                       {includeQr && resolvedFooterQr && (
-                        <img
-                          src={resolvedFooterQr}
-                          alt="QR Mawasiliano ya Ofisi ya Gavana CNMS"
-                          referrerPolicy="no-referrer"
-                          className="w-16 h-16 object-contain shrink-0"
-                        />
+                        <div className="flex flex-col items-center shrink-0">
+                          <img
+                            src={resolvedFooterQr}
+                            alt={customQrCaption || 'QR Mawasiliano ya Ofisi ya Gavana CNMS'}
+                            referrerPolicy="no-referrer"
+                            className="w-16 h-16 object-contain shrink-0"
+                          />
+                          {customQrDataUrl && customQrCaption && (
+                            <span
+                              className="text-center font-bold text-slate-900 leading-tight mt-0.5 max-w-[96px]"
+                              style={{ fontSize: '6.5pt' }}
+                            >
+                              {customQrCaption}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
