@@ -261,6 +261,8 @@ export type PresentationTransitionEffect =
   | 'zoom'
   | 'blur_dissolve';
 
+export type SlideInteractionMode = 'none' | 'poll' | 'qa';
+
 export interface PresentationSlide {
   id: string;
   index: number;
@@ -274,6 +276,13 @@ export interface PresentationSlide {
   imageDataUrl?: string;
   layout: 'bullets' | 'title_cover' | 'image_focus' | 'split' | 'thank_you';
   transitionEffect?: PresentationTransitionEffect;
+  interactionMode?: SlideInteractionMode;
+  interactionQuestion?: string;
+  interactionOptions?: string[];
+  interactionOpen?: boolean;
+  showResultsToAudience?: boolean;
+  pollCounts?: number[];
+  totalResponsesCount?: number;
   updatedAt?: unknown;
 }
 
@@ -298,6 +307,11 @@ export interface PublicPresentationState {
   isLive: boolean;
   currentSlideIndex: number;
   visiblePointCount: number;
+  audioSessionActive?: boolean;
+  presenterMicOn?: boolean;
+  approvedSpeakerId?: string;
+  approvedSpeakerName?: string;
+  audioSessionEpoch?: number;
   updatedAt?: unknown;
 }
 
@@ -314,6 +328,47 @@ export interface PresentationViewerDoc {
   regNo: string;
   joinedAtLabel: string;
   createdAt?: unknown;
+}
+
+export interface SlideResponseDoc {
+  id: string;
+  meetingId: string;
+  officeId: OfficeId;
+  slideId: string;
+  slideIndex: number;
+  responseType: 'poll' | 'qa';
+  viewerId: string;
+  viewerName: string;
+  viewerRoleLabel: string;
+  attendeeType: 'leader' | 'student';
+  selectedOption: string;
+  selectedOptionIndex: number;
+  answerText: string;
+  createdAt?: unknown;
+}
+
+export interface AudioHandDoc {
+  viewerId: string;
+  meetingId: string;
+  officeId: OfficeId;
+  viewerName: string;
+  viewerRoleLabel: string;
+  status: 'waiting' | 'speaking';
+  updatedAt?: unknown;
+}
+
+export interface AudioPeerDoc {
+  id: string;
+  meetingId: string;
+  officeId: OfficeId;
+  viewerId: string;
+  sessionEpoch: number;
+  offerSdp: string;
+  offerCandidates: string[];
+  answerSdp: string;
+  answerCandidates: string[];
+  status: 'offering' | 'answered' | 'closed';
+  updatedAt?: unknown;
 }
 
 export interface RichTextSegment {

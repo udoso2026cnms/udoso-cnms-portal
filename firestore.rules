@@ -69,6 +69,12 @@ service cloud.firestore {
         && (arr.size() == 0 || arr[0] is string);
     }
 
+    function isBoundedIntList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is int);
+    }
+
     function isBoundedMapList(arr, maxLen) {
       return arr is list
         && arr.size() <= maxLen
@@ -617,7 +623,10 @@ service cloud.firestore {
           'meetingId', 'officeId', 'officeName', 'title', 'presenterName',
           'sourceMode', 'themeId', 'transitionEffect', 'dimPreviousPoints',
           'slideCount', 'isLive',
-          'currentSlideIndex', 'visiblePointCount', 'updatedAt'
+          'currentSlideIndex', 'visiblePointCount',
+          'audioSessionActive', 'presenterMicOn', 'approvedSpeakerId',
+          'approvedSpeakerName', 'audioSessionEpoch',
+          'updatedAt'
         ])
         && data.meetingId is string && data.meetingId == meetingId && isValidId(data.meetingId)
         && data.officeId is string && isValidId(data.officeId)
@@ -632,6 +641,11 @@ service cloud.firestore {
         && data.isLive is bool
         && data.currentSlideIndex is int && data.currentSlideIndex >= 0 && data.currentSlideIndex <= 60
         && data.visiblePointCount is int && data.visiblePointCount >= 0 && data.visiblePointCount <= 40
+        && (!('audioSessionActive' in data) || data.audioSessionActive is bool)
+        && (!('presenterMicOn' in data) || data.presenterMicOn is bool)
+        && (!('approvedSpeakerId' in data) || (data.approvedSpeakerId is string && data.approvedSpeakerId.size() <= 80))
+        && (!('approvedSpeakerName' in data) || (data.approvedSpeakerName is string && data.approvedSpeakerName.size() <= 120))
+        && (!('audioSessionEpoch' in data) || (data.audioSessionEpoch is int && data.audioSessionEpoch >= 0 && data.audioSessionEpoch <= 1000000))
         && data.updatedAt == request.time;
     }
 
@@ -641,7 +655,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'index', 'meetingId', 'title', 'subtitle',
-          'points', 'imageDataUrl', 'layout', 'transitionEffect', 'updatedAt'
+          'points', 'imageDataUrl', 'layout', 'transitionEffect',
+          'interactionMode', 'interactionQuestion', 'interactionOptions',
+          'interactionOpen', 'showResultsToAudience', 'pollCounts',
+          'totalResponsesCount', 'updatedAt'
         ])
         && data.id is string && data.id == slideId && isValidId(data.id)
         && data.index is int && data.index >= 0 && data.index <= 60
@@ -652,6 +669,13 @@ service cloud.firestore {
         && (!('imageDataUrl' in data) || (data.imageDataUrl is string && data.imageDataUrl.size() <= 450000))
         && data.layout in ['bullets', 'title_cover', 'image_focus', 'split', 'thank_you']
         && (!('transitionEffect' in data) || data.transitionEffect in ['fade', 'drop', 'slide_up', 'slide_right', 'zoom', 'blur_dissolve'])
+        && (!('interactionMode' in data) || data.interactionMode in ['none', 'poll', 'qa'])
+        && (!('interactionQuestion' in data) || (data.interactionQuestion is string && data.interactionQuestion.size() <= 300))
+        && (!('interactionOptions' in data) || isBoundedStringList(data.interactionOptions, 12))
+        && (!('interactionOpen' in data) || data.interactionOpen is bool)
+        && (!('showResultsToAudience' in data) || data.showResultsToAudience is bool)
+        && (!('pollCounts' in data) || isBoundedIntList(data.pollCounts, 12))
+        && (!('totalResponsesCount' in data) || (data.totalResponsesCount is int && data.totalResponsesCount >= 0 && data.totalResponsesCount <= 5000))
         && data.updatedAt == request.time;
     }
 
@@ -663,7 +687,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'index', 'meetingId', 'officeId', 'title', 'subtitle',
           'points', 'privatePoints', 'notes', 'isSlideHidden',
-          'imageDataUrl', 'layout', 'transitionEffect', 'updatedAt'
+          'imageDataUrl', 'layout', 'transitionEffect',
+          'interactionMode', 'interactionQuestion', 'interactionOptions',
+          'interactionOpen', 'showResultsToAudience', 'updatedAt'
         ])
         && data.id is string && data.id == slideId && isValidId(data.id)
         && data.index is int && data.index >= 0 && data.index <= 60
@@ -678,6 +704,80 @@ service cloud.firestore {
         && (!('imageDataUrl' in data) || (data.imageDataUrl is string && data.imageDataUrl.size() <= 450000))
         && data.layout in ['bullets', 'title_cover', 'image_focus', 'split', 'thank_you']
         && (!('transitionEffect' in data) || data.transitionEffect in ['fade', 'drop', 'slide_up', 'slide_right', 'zoom', 'blur_dissolve'])
+        && (!('interactionMode' in data) || data.interactionMode in ['none', 'poll', 'qa'])
+        && (!('interactionQuestion' in data) || (data.interactionQuestion is string && data.interactionQuestion.size() <= 300))
+        && (!('interactionOptions' in data) || isBoundedStringList(data.interactionOptions, 12))
+        && (!('interactionOpen' in data) || data.interactionOpen is bool)
+        && (!('showResultsToAudience' in data) || data.showResultsToAudience is bool)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSlideResponse(data, meetingId, responseId) {
+      return data.keys().hasAll([
+          'id', 'meetingId', 'officeId', 'slideId', 'slideIndex', 'responseType',
+          'viewerId', 'viewerName', 'viewerRoleLabel', 'attendeeType',
+          'selectedOption', 'selectedOptionIndex', 'answerText', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'meetingId', 'officeId', 'slideId', 'slideIndex', 'responseType',
+          'viewerId', 'viewerName', 'viewerRoleLabel', 'attendeeType',
+          'selectedOption', 'selectedOptionIndex', 'answerText', 'createdAt'
+        ])
+        && data.id is string && data.id == responseId && isValidId(data.id)
+        && data.meetingId is string && data.meetingId == meetingId
+        && data.officeId is string && isValidId(data.officeId)
+        && data.slideId is string && isValidId(data.slideId) && data.slideId.size() <= 60
+        && data.slideIndex is int && data.slideIndex >= 0 && data.slideIndex <= 60
+        && data.responseType in ['poll', 'qa']
+        && data.viewerId is string && isValidId(data.viewerId) && data.viewerId.size() <= 80
+        && data.viewerName is string && data.viewerName.size() >= 2 && data.viewerName.size() <= 120
+        && data.viewerRoleLabel is string && data.viewerRoleLabel.size() <= 160
+        && data.attendeeType in ['leader', 'student']
+        && data.selectedOption is string && data.selectedOption.size() <= 200
+        && data.selectedOptionIndex is int && data.selectedOptionIndex >= -1 && data.selectedOptionIndex <= 12
+        && data.answerText is string && data.answerText.size() <= 1200
+        && (data.responseType != 'poll' || (data.selectedOption.size() >= 1 && data.selectedOptionIndex >= 0))
+        && (data.responseType != 'qa' || data.answerText.size() >= 1)
+        && data.createdAt == request.time;
+    }
+
+    function isValidAudioHand(data, meetingId, viewerId) {
+      return data.keys().hasAll([
+          'viewerId', 'meetingId', 'officeId', 'viewerName', 'viewerRoleLabel', 'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'viewerId', 'meetingId', 'officeId', 'viewerName', 'viewerRoleLabel', 'status', 'updatedAt'
+        ])
+        && data.viewerId is string && data.viewerId == viewerId && isValidId(data.viewerId) && data.viewerId.size() <= 80
+        && data.meetingId is string && data.meetingId == meetingId
+        && data.officeId is string && isValidId(data.officeId)
+        && data.viewerName is string && data.viewerName.size() >= 2 && data.viewerName.size() <= 120
+        && data.viewerRoleLabel is string && data.viewerRoleLabel.size() <= 160
+        && data.status in ['waiting', 'speaking']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAudioPeer(data, meetingId, peerId) {
+      return data.keys().hasAll([
+          'id', 'meetingId', 'officeId', 'viewerId', 'sessionEpoch',
+          'offerSdp', 'offerCandidates', 'answerSdp', 'answerCandidates',
+          'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'meetingId', 'officeId', 'viewerId', 'sessionEpoch',
+          'offerSdp', 'offerCandidates', 'answerSdp', 'answerCandidates',
+          'status', 'updatedAt'
+        ])
+        && data.id is string && data.id == peerId && isValidId(data.id) && data.id.size() <= 110
+        && data.meetingId is string && data.meetingId == meetingId
+        && data.officeId is string && isValidId(data.officeId)
+        && data.viewerId is string && isValidId(data.viewerId) && data.viewerId.size() <= 80
+        && data.sessionEpoch is int && data.sessionEpoch >= 1 && data.sessionEpoch <= 1000000
+        && data.offerSdp is string && data.offerSdp.size() >= 10 && data.offerSdp.size() <= 16000
+        && isBoundedStringList(data.offerCandidates, 25)
+        && data.answerSdp is string && data.answerSdp.size() <= 16000
+        && isBoundedStringList(data.answerCandidates, 25)
+        && data.status in ['offering', 'answered', 'closed']
         && data.updatedAt == request.time;
     }
 
@@ -1264,6 +1364,139 @@ service cloud.firestore {
           && (
             isAdmin()
             || get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+          );
+      }
+
+      // Audience Interactive Slide Poll / Election Votes & Written Q&A (public create while open; calling office & Admin read)
+      match /slideResponses/{responseId} {
+        allow get, list: if isValidId(meetingId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow create: if isValidId(meetingId)
+          && isValidId(responseId)
+          && exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+          && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.isLive == true
+          && isValidSlideResponse(incoming(), meetingId, responseId)
+          && incoming().officeId == get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId
+          && exists(/databases/$(database)/documents/publicPresentations/$(meetingId)/slides/$(incoming().slideId))
+          && get(/databases/$(database)/documents/publicPresentations/$(meetingId)/slides/$(incoming().slideId)).data.interactionOpen == true
+          && get(/databases/$(database)/documents/publicPresentations/$(meetingId)/slides/$(incoming().slideId)).data.interactionMode == incoming().responseType
+          && (incoming().responseType != 'poll' || responseId == incoming().slideId + '__' + incoming().viewerId);
+        allow update: if false;
+        allow delete: if isValidId(meetingId) && isAdmin();
+      }
+
+      // Online Meeting Speaker Floor Queue (Raised Hands)
+      match /audioHands/{viewerId} {
+        allow get, list: if isValidId(meetingId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow create: if isValidId(meetingId)
+          && isValidId(viewerId)
+          && exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+          && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.isLive == true
+          && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.audioSessionActive == true
+          && isValidAudioHand(incoming(), meetingId, viewerId)
+          && incoming().officeId == get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId
+          && incoming().status == 'waiting';
+        allow update: if isValidId(meetingId)
+          && isValidId(viewerId)
+          && isActiveLeader()
+          && isValidAudioHand(incoming(), meetingId, viewerId)
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow delete: if isValidId(meetingId)
+          && isValidId(viewerId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+      }
+
+      // Ephemeral WebRTC SDP & ICE Signaling (no list for public; presenter answers)
+      match /audioPeers/{peerId} {
+        allow get: if isValidId(meetingId)
+          && isValidId(peerId)
+          && (
+            (
+              exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+              && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.audioSessionActive == true
+            )
+            || (
+              isActiveLeader()
+              && (
+                isAdmin()
+                || (
+                  exists(/databases/$(database)/documents/meetings/$(meetingId))
+                  && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+                )
+              )
+            )
+          );
+        allow list: if isValidId(meetingId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow create: if isValidId(meetingId)
+          && isValidId(peerId)
+          && exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+          && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.isLive == true
+          && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.audioSessionActive == true
+          && isValidAudioPeer(incoming(), meetingId, peerId)
+          && incoming().officeId == get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId
+          && incoming().sessionEpoch == get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.audioSessionEpoch
+          && incoming().status == 'offering'
+          && incoming().answerSdp == ''
+          && incoming().answerCandidates.size() == 0;
+        allow update: if isValidId(meetingId)
+          && isValidId(peerId)
+          && isActiveLeader()
+          && isValidAudioPeer(incoming(), meetingId, peerId)
+          && incoming().offerSdp == existing().offerSdp
+          && incoming().viewerId == existing().viewerId
+          && incoming().sessionEpoch == existing().sessionEpoch
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
+          );
+        allow delete: if isValidId(meetingId)
+          && isValidId(peerId)
+          && isActiveLeader()
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/meetings/$(meetingId))
+              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+            )
           );
       }
     }

@@ -363,6 +363,11 @@
         "isLive": { "type": "boolean" },
         "currentSlideIndex": { "type": "integer" },
         "visiblePointCount": { "type": "integer" },
+        "audioSessionActive": { "type": "boolean" },
+        "presenterMicOn": { "type": "boolean" },
+        "approvedSpeakerId": { "type": "string", "maxLength": 80 },
+        "approvedSpeakerName": { "type": "string", "maxLength": 120 },
+        "audioSessionEpoch": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -385,6 +390,13 @@
         "imageDataUrl": { "type": "string", "maxLength": 320000 },
         "layout": { "type": "string", "enum": ["bullets", "title_cover", "image_focus", "split", "thank_you"] },
         "transitionEffect": { "type": "string", "enum": ["fade", "drop", "slide_up", "slide_right", "zoom", "blur_dissolve"] },
+        "interactionMode": { "type": "string", "enum": ["none", "poll", "qa"] },
+        "interactionQuestion": { "type": "string", "maxLength": 300 },
+        "interactionOptions": { "type": "array" },
+        "interactionOpen": { "type": "boolean" },
+        "showResultsToAudience": { "type": "boolean" },
+        "pollCounts": { "type": "array" },
+        "totalResponsesCount": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "index", "meetingId", "title", "points", "layout", "updatedAt"]
@@ -407,9 +419,78 @@
         "imageDataUrl": { "type": "string", "maxLength": 320000 },
         "layout": { "type": "string", "enum": ["bullets", "title_cover", "image_focus", "split", "thank_you"] },
         "transitionEffect": { "type": "string", "enum": ["fade", "drop", "slide_up", "slide_right", "zoom", "blur_dissolve"] },
+        "interactionMode": { "type": "string", "enum": ["none", "poll", "qa"] },
+        "interactionQuestion": { "type": "string", "maxLength": 300 },
+        "interactionOptions": { "type": "array" },
+        "interactionOpen": { "type": "boolean" },
+        "showResultsToAudience": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "index", "meetingId", "officeId", "title", "points", "privatePoints", "notes", "isSlideHidden", "layout", "updatedAt"]
+    },
+    "SlideResponseDoc": {
+      "title": "SlideResponseDoc",
+      "description": "Audience poll/election vote or Q&A answer submitted during a live slide.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slideId": { "type": "string", "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slideIndex": { "type": "integer" },
+        "responseType": { "type": "string", "enum": ["poll", "qa"] },
+        "viewerId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerName": { "type": "string", "maxLength": 120 },
+        "viewerRoleLabel": { "type": "string", "maxLength": 160 },
+        "attendeeType": { "type": "string", "enum": ["leader", "student"] },
+        "selectedOption": { "type": "string", "maxLength": 200 },
+        "selectedOptionIndex": { "type": "integer" },
+        "answerText": { "type": "string", "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "meetingId", "officeId", "slideId", "slideIndex", "responseType",
+        "viewerId", "viewerName", "viewerRoleLabel", "attendeeType",
+        "selectedOption", "selectedOptionIndex", "answerText", "createdAt"
+      ]
+    },
+    "AudioHandDoc": {
+      "title": "AudioHandDoc",
+      "description": "Raised hand request from an attendee wishing to speak in an online meeting.",
+      "type": "object",
+      "properties": {
+        "viewerId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerName": { "type": "string", "maxLength": 120 },
+        "viewerRoleLabel": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["waiting", "speaking"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["viewerId", "meetingId", "officeId", "viewerName", "viewerRoleLabel", "status", "updatedAt"]
+    },
+    "AudioPeerDoc": {
+      "title": "AudioPeerDoc",
+      "description": "Ephemeral WebRTC SDP and ICE signaling document between attendee and presenter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 110, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meetingId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionEpoch": { "type": "integer" },
+        "offerSdp": { "type": "string", "maxLength": 16000 },
+        "offerCandidates": { "type": "array" },
+        "answerSdp": { "type": "string", "maxLength": 16000 },
+        "answerCandidates": { "type": "array" },
+        "status": { "type": "string", "enum": ["offering", "answered", "closed"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "meetingId", "officeId", "viewerId", "sessionEpoch",
+        "offerSdp", "offerCandidates", "answerSdp", "answerCandidates",
+        "status", "updatedAt"
+      ]
     },
     "PresentationViewerDoc": {
       "title": "PresentationViewerDoc",
@@ -664,6 +745,18 @@
     "/meetings/{meetingId}/presenterSlides/{slideId}": {
       "schema": { "$ref": "#/entities/PresenterPrivateSlide" },
       "description": "Private presenter-only master slides with hidden points and speaker notes."
+    },
+    "/meetings/{meetingId}/slideResponses/{responseId}": {
+      "schema": { "$ref": "#/entities/SlideResponseDoc" },
+      "description": "Audience election/poll votes and written Q&A responses recorded for presenter."
+    },
+    "/meetings/{meetingId}/audioHands/{viewerId}": {
+      "schema": { "$ref": "#/entities/AudioHandDoc" },
+      "description": "Raised hands requesting presenter permission to speak."
+    },
+    "/meetings/{meetingId}/audioPeers/{peerId}": {
+      "schema": { "$ref": "#/entities/AudioPeerDoc" },
+      "description": "WebRTC SDP/ICE signaling records for online meeting audio."
     },
     "/publicMeetings/{meetingId}": {
       "schema": { "$ref": "#/entities/PublicMeetingDoc" },

@@ -1,13 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Calendar,
   CheckCircle2,
+  Hand,
   MapPin,
+  MessageSquareText,
+  Mic,
+  MicOff,
   MonitorPlay,
   Phone,
   Radio,
+  Send,
   ShieldCheck,
   UserCheck,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   collection,
@@ -18,6 +26,7 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
+import { AudienceAudioListener } from '../lib/audioRoom';
 import { db } from '../lib/firebase';
 import type {
   PresentationSlide,
@@ -32,10 +41,15 @@ interface PublicLivePresentationPageProps {
 }
 
 interface CheckedInViewer {
+  viewerId: string;
   fullName: string;
   phone: string;
   attendeeType: 'leader' | 'student';
   label: string;
+}
+
+function makeViewerId(): string {
+  return `vw_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProps> = ({
@@ -50,7 +64,24 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
   const [viewerProfile, setViewerProfile] = useState<CheckedInViewer | null>(() => {
     try {
       const saved = localStorage.getItem(`udoso_live_viewer_${meetingId}`);
-      return saved ? JSON.parse(saved) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved) as Partial<CheckedInViewer>;
+      if (!parsed.fullName) return null;
+      const viewerId =
+        parsed.viewerId && /^[a-zA-Z0-9_-]+$/.test(parsed.viewerId)
+          ? parsed.viewerId
+          : makeViewerId();
+      const normalized: CheckedInViewer = {
+        viewerId,
+        fullName: parsed.fullName,
+        phone: parsed.phone || '',
+        attendeeType: parsed.attendeeType === 'leader' ? 'leader' : 'student',
+        label: parsed.label || '',
+      };
+      if (!parsed.viewerId) {
+        localStorage.setItem(`udoso_live_viewer_${meetingId}`, JSON.stringify(normalized));
+      }
+      return normalized;
     } catch {
       return null;
     }
@@ -66,6 +97,34 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
   const [regNo, setRegNo] = useState('');
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInError, setCheckInError] = useState<string | null>(null);
+
+  // Interactive Slide Poll / Q&A State
+  const [votedPolls, setVotedPolls] = useState<Record<string, string>>(() => {
+    try {
+      const saved = localStorage.getItem(`udoso_live_votes_${meetingId}`);
+      return saved ? (JSON.parse(saved) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [submittingVote, setSubmittingVote] = useState(false);
+  const [qaDraft, setQaDraft] = useState('');
+  const [submittingQa, setSubmittingQa] = useState(false);
+  const [qaSubmittedCount, setQaSubmittedCount] = useState<Record<string, number>>({});
+  const [interactionNotice, setInteractionNotice] = useState<string | null>(null);
+  const [interactionError, setInteractionError] = useState<string | null>(null);
+
+  // Online Meeting Audio State
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioListenerRef = useRef<AudienceAudioListener | null>(null);
+  const [audioStatus, setAudioStatus] = useState<'idle' | 'connecting' | 'connected' | 'failed'>(
+    'idle',
+  );
+  const [outputMuted, setOutputMuted] = useState(false);
+  const [handRaised, setHandRaised] = useState(false);
+  const [raisingHand, setRaisingHand] = useState(false);
+  const [speakerMicActive, setSpeakerMicActive] = useState(false);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!meetingId) {
@@ -138,6 +197,49 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
     return Math.max(0, Math.min(slides.length - 1, state.currentSlideIndex));
   }, [slides.length, state]);
 
+  // Clear slide-level transient message when slide changes
+  useEffect(() => {
+    setInteractionNotice(null);
+    setInteractionError(null);
+    setQaDraft('');
+  }, [activeSlide?.id]);
+
+  // Audio session cleanup & presenter-revoked speaker protection
+  useEffect(() => {
+    if (!state?.audioSessionActive || !state?.isLive) {
+      audioListenerRef.current?.leave();
+      audioListenerRef.current = null;
+      setAudioStatus('idle');
+      setSpeakerMicActive(false);
+      setHandRaised(false);
+      setAudioNotice(null);
+    }
+  }, [state?.audioSessionActive, state?.isLive]);
+
+  const isApprovedSpeaker = Boolean(
+    viewerProfile &&
+      state?.audioSessionActive &&
+      state?.approvedSpeakerId &&
+      state.approvedSpeakerId === viewerProfile.viewerId,
+  );
+
+  useEffect(() => {
+    if (!isApprovedSpeaker && speakerMicActive) {
+      setSpeakerMicActive(false);
+      void audioListenerRef.current?.setSpeakerMic(false);
+    }
+    if (isApprovedSpeaker) {
+      setHandRaised(false);
+    }
+  }, [isApprovedSpeaker, speakerMicActive]);
+
+  useEffect(() => {
+    return () => {
+      audioListenerRef.current?.leave();
+      audioListenerRef.current = null;
+    };
+  }, []);
+
   const handleCheckIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!state) return;
@@ -167,7 +269,7 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
     }
 
     setCheckingIn(true);
-    const viewerId = `vw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const viewerId = makeViewerId();
     const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     try {
@@ -187,6 +289,7 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
       });
 
       const cached: CheckedInViewer = {
+        viewerId,
         fullName: fullName.trim(),
         phone: phone.trim(),
         attendeeType,
@@ -206,6 +309,187 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
       setCheckInError('Imeshindwa kusajili taarifa zako. Hakikisha intaneti iko sawa.');
     } finally {
       setCheckingIn(false);
+    }
+  };
+
+  const handleVoteOption = async (optionText: string, optionIndex: number) => {
+    if (!state || !activeSlide || !viewerProfile) return;
+    if (!activeSlide.interactionOpen || submittingVote) return;
+
+    setInteractionError(null);
+    setInteractionNotice(null);
+    setSubmittingVote(true);
+
+    const responseId = `${activeSlide.id}__${viewerProfile.viewerId}`;
+    try {
+      await setDoc(doc(db, 'meetings', meetingId, 'slideResponses', responseId), {
+        id: responseId,
+        meetingId,
+        officeId: state.officeId,
+        slideId: activeSlide.id,
+        slideIndex: activeSlideIndex,
+        responseType: 'poll',
+        viewerId: viewerProfile.viewerId,
+        viewerName: viewerProfile.fullName,
+        viewerRoleLabel: viewerProfile.label.slice(0, 155),
+        attendeeType: viewerProfile.attendeeType,
+        selectedOption: optionText.slice(0, 195),
+        selectedOptionIndex: optionIndex,
+        answerText: '',
+        createdAt: serverTimestamp(),
+      });
+
+      const nextVotes = { ...votedPolls, [activeSlide.id]: optionText };
+      setVotedPolls(nextVotes);
+      try {
+        localStorage.setItem(`udoso_live_votes_${meetingId}`, JSON.stringify(nextVotes));
+      } catch {
+        // ignore
+      }
+      setInteractionNotice(`Kura yako ("${optionText}") imerekodiwa kwa Mwasilishaji.`);
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'already-exists' || code === 'permission-denied') {
+        const nextVotes = { ...votedPolls, [activeSlide.id]: optionText };
+        setVotedPolls(nextVotes);
+        try {
+          localStorage.setItem(`udoso_live_votes_${meetingId}`, JSON.stringify(nextVotes));
+        } catch {
+          // ignore
+        }
+        setInteractionNotice('Kura yako kwenye slide hii tayari imerekodiwa.');
+      } else {
+        setInteractionError('Imeshindwa kutuma kura yako. Hakikisha mtandao upo sawa.');
+      }
+    } finally {
+      setSubmittingVote(false);
+    }
+  };
+
+  const handleSubmitQa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!state || !activeSlide || !viewerProfile) return;
+    const cleanText = qaDraft.trim();
+    if (!cleanText || !activeSlide.interactionOpen || submittingQa) return;
+
+    setInteractionError(null);
+    setInteractionNotice(null);
+    setSubmittingQa(true);
+
+    const responseId = `qa_${activeSlide.id}_${viewerProfile.viewerId}_${Date.now().toString(36)}`.slice(
+      0,
+      115,
+    );
+    try {
+      await setDoc(doc(db, 'meetings', meetingId, 'slideResponses', responseId), {
+        id: responseId,
+        meetingId,
+        officeId: state.officeId,
+        slideId: activeSlide.id,
+        slideIndex: activeSlideIndex,
+        responseType: 'qa',
+        viewerId: viewerProfile.viewerId,
+        viewerName: viewerProfile.fullName,
+        viewerRoleLabel: viewerProfile.label.slice(0, 155),
+        attendeeType: viewerProfile.attendeeType,
+        selectedOption: '',
+        selectedOptionIndex: -1,
+        answerText: cleanText.slice(0, 1180),
+        createdAt: serverTimestamp(),
+      });
+
+      setQaDraft('');
+      setQaSubmittedCount((prev) => ({
+        ...prev,
+        [activeSlide.id]: (prev[activeSlide.id] || 0) + 1,
+      }));
+      setInteractionNotice('Jibu lako limetumwa na kurekodiwa kwenye akaunti ya Mwasilishaji.');
+    } catch {
+      setInteractionError('Imeshindwa kutuma jibu lako. Hakikisha upigaji majibu bado uko wazi.');
+    } finally {
+      setSubmittingQa(false);
+    }
+  };
+
+  const handleJoinAudio = async () => {
+    if (!state?.audioSessionActive || !viewerProfile || !remoteAudioRef.current) return;
+    setAudioNotice(null);
+    if (!audioListenerRef.current) {
+      audioListenerRef.current = new AudienceAudioListener();
+    }
+    try {
+      await audioListenerRef.current.join({
+        meetingId,
+        officeId: state.officeId,
+        viewerId: viewerProfile.viewerId,
+        sessionEpoch: state.audioSessionEpoch || 1,
+        audioElement: remoteAudioRef.current,
+        onConnectionState: (st) => {
+          setAudioStatus(st);
+          if (st === 'failed') {
+            setAudioNotice(
+              'Mtandao umeshindwa kuunganisha sauti moja kwa moja. Bofya "Jiunge na Sauti" kujaribu tena.',
+            );
+          }
+        },
+      });
+    } catch {
+      setAudioStatus('failed');
+      setAudioNotice('Imeshindwa kuanzisha muunganisho wa sauti ya kikao.');
+    }
+  };
+
+  const handleLeaveAudio = () => {
+    audioListenerRef.current?.leave();
+    audioListenerRef.current = null;
+    setAudioStatus('idle');
+    setSpeakerMicActive(false);
+    setAudioNotice(null);
+  };
+
+  const handleToggleSpeakerMic = async () => {
+    if (!isApprovedSpeaker) return;
+    if (audioStatus !== 'connected') {
+      setAudioNotice('Tafadhali bofya "Jiunge na Sauti" kwanza ili maiki yako iunganishwe.');
+      return;
+    }
+    const next = !speakerMicActive;
+    try {
+      await audioListenerRef.current?.setSpeakerMic(next);
+      setSpeakerMicActive(next);
+      setAudioNotice(next ? 'Maiki yako iko hewani — wajumbe wanakusikia sasa.' : 'Maiki yako imezimwa.');
+    } catch (err) {
+      setAudioNotice(
+        err instanceof Error
+          ? err.message
+          : 'Ruhusu matumizi ya kipaza sauti (Microphone) kwenye kivinjari chako.',
+      );
+    }
+  };
+
+  const handleRaiseHand = async () => {
+    if (!state?.audioSessionActive || !viewerProfile || raisingHand) return;
+    setRaisingHand(true);
+    setAudioNotice(null);
+    try {
+      await setDoc(doc(db, 'meetings', meetingId, 'audioHands', viewerProfile.viewerId), {
+        viewerId: viewerProfile.viewerId,
+        meetingId,
+        officeId: state.officeId,
+        viewerName: viewerProfile.fullName,
+        viewerRoleLabel: viewerProfile.label.slice(0, 155),
+        status: 'waiting',
+        updatedAt: serverTimestamp(),
+      });
+      setHandRaised(true);
+      setAudioNotice('Ombi lako la kuongea limetumwa kwa Mwasilishaji. Subiri ruhusa.');
+    } catch {
+      setAudioNotice('Imeshindwa kutuma ombi la kuongea.');
+    } finally {
+      setRaisingHand(false);
     }
   };
 
@@ -277,14 +561,14 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
           </div>
 
           <p className="text-xs text-slate-700 leading-relaxed bg-blue-50 border border-blue-200 rounded-lg p-3">
-            Jaza taarifa zako za msingi hapa chini ili uweze kufuatilia slides za kikao mubashara (Live) kwenye simu au kompyuta yako. (Hauruhusiwi kupakua slides hizi).
+            Jaza taarifa zako za msingi hapa chini ili uweze kufuatilia slides, kupiga kura au kujibu maswali mubashara (Live) kwenye simu au kompyuta yako.
           </p>
 
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => setAttendeeType('student')}
-              className={`flex-1 py-2 text-xs font-semibold rounded-lg border ${
+              className={`flex-1 py-2.5 text-xs font-semibold rounded-lg border ${
                 attendeeType === 'student'
                   ? 'bg-blue-900 text-white border-blue-900'
                   : 'bg-white text-slate-700 border-slate-300'
@@ -295,7 +579,7 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
             <button
               type="button"
               onClick={() => setAttendeeType('leader')}
-              className={`flex-1 py-2 text-xs font-semibold rounded-lg border ${
+              className={`flex-1 py-2.5 text-xs font-semibold rounded-lg border ${
                 attendeeType === 'leader'
                   ? 'bg-blue-900 text-white border-blue-900'
                   : 'bg-white text-slate-700 border-slate-300'
@@ -424,14 +708,18 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
   }
 
   const theme = STAGE_THEMES[state.themeId] || STAGE_THEMES.navy;
+  const activeInteractionMode = activeSlide?.interactionMode || 'none';
+  const activeOptions = (activeSlide?.interactionOptions || []).filter((o) => o.trim().length > 0);
+  const myPollVote = activeSlide ? votedPolls[activeSlide.id] : undefined;
 
-  // Step 2: Live Synced View-Only Projector Canvas (Anti-download protected)
   return (
     <div
-      className={`min-h-screen ${theme.bg} ${theme.text} flex flex-col select-none print:hidden`}
+      className={`min-h-screen ${theme.bg} ${theme.text} flex flex-col print:hidden`}
       onContextMenu={(e) => e.preventDefault()}
-      onDragStart={(e) => e.preventDefault()}
     >
+      {/* Hidden audio output element for live meeting sound */}
+      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+
       {/* Top Bar */}
       <header className="px-4 sm:px-8 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
@@ -460,8 +748,120 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
         </div>
       </header>
 
-      {/* Main Slide Viewport */}
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-8 relative overflow-hidden">
+      {/* Online Meeting Audio Bar (Visible ONLY when presenter enables online audio) */}
+      {state.isLive && state.audioSessionActive && (
+        <div className="px-4 sm:px-8 py-2.5 border-b border-white/10 bg-black/25">
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              {isApprovedSpeaker ? (
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-300">
+                  <Mic className="w-4 h-4 shrink-0" />
+                  Umeruhusiwa na Mtoa Mada Kuongea
+                </span>
+              ) : state.approvedSpeakerId ? (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                  <Volume2 className="w-4 h-4 shrink-0" />
+                  Mchangiaji Anaongea: {state.approvedSpeakerName || 'Mjumbe'}
+                </span>
+              ) : state.presenterMicOn ? (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                  <Volume2 className="w-4 h-4 shrink-0" />
+                  Sauti ya Mtoa Mada ({state.presenterName}) Iko Hewani
+                </span>
+              ) : (
+                <span className={`inline-flex items-center gap-1.5 ${theme.sub}`}>
+                  <VolumeX className="w-4 h-4 shrink-0" />
+                  Sauti ya Kikao Imewashwa · Mtoa Mada Hajaanza Kuongea
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {audioStatus === 'idle' || audioStatus === 'failed' ? (
+                <button
+                  type="button"
+                  onClick={() => void handleJoinAudio()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg min-h-[40px]"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Jiunge na Sauti (Sikiliza)
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !outputMuted;
+                      setOutputMuted(next);
+                      audioListenerRef.current?.setMutedOutput(next);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg min-h-[40px]"
+                  >
+                    {outputMuted ? (
+                      <>
+                        <VolumeX className="w-3.5 h-3.5 text-rose-300" />
+                        Fungua Spika
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
+                        {audioStatus === 'connecting' ? 'Inaunganisha...' : 'Nyamazisha Spika'}
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLeaveAudio}
+                    className="px-3 py-2 text-xs font-medium text-rose-200 border border-rose-400/40 rounded-lg hover:bg-rose-950/50 min-h-[40px]"
+                  >
+                    Ondoka Sauti
+                  </button>
+                </>
+              )}
+
+              {isApprovedSpeaker ? (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleSpeakerMic()}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg min-h-[40px] ${
+                    speakerMicActive
+                      ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                      : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                  }`}
+                >
+                  {speakerMicActive ? (
+                    <>
+                      <MicOff className="w-3.5 h-3.5" />
+                      Zima Maiki Yangu
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3.5 h-3.5" />
+                      Washa Maiki Yangu
+                    </>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={handRaised || raisingHand}
+                  onClick={() => void handleRaiseHand()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg disabled:opacity-60 min-h-[40px]"
+                >
+                  <Hand className="w-3.5 h-3.5 text-amber-300" />
+                  {handRaised ? 'Ombi Limetumwa' : 'Omba Kuongea'}
+                </button>
+              )}
+            </div>
+          </div>
+          {audioNotice && (
+            <p className="max-w-5xl mx-auto text-[11px] text-amber-200 mt-1.5">{audioNotice}</p>
+          )}
+        </div>
+      )}
+
+      {/* Main Slide Viewport & Interactive Participation */}
+      <main className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 relative overflow-hidden gap-5">
         {/* Subtle Attendee Watermark */}
         <div className="pointer-events-none fixed bottom-12 right-4 text-[10px] opacity-25 font-mono-tabular z-20">
           {viewerProfile.fullName} · {viewerProfile.phone}
@@ -486,20 +886,134 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
             <p className="text-sm font-semibold">Inapakia yaliyomo ya slide...</p>
           </div>
         ) : (
-          <div className="max-w-5xl w-full mx-auto">
-            <PresentationSlideStage
-              slide={activeSlide}
-              slideIndex={activeSlideIndex}
-              totalSlides={slides.length}
-              visiblePointCount={state.visiblePointCount}
-              themeId={state.themeId}
-              globalTransition={state.transitionEffect || 'drop'}
-              dimPreviousPoints={Boolean(state.dimPreviousPoints)}
-              officeName={state.officeName}
-              presenterName={state.presenterName}
-              academicYear={fallbackMeeting?.academicYear || '2026/2027'}
-              size="public"
-            />
+          <div className="max-w-5xl w-full mx-auto space-y-5">
+            <div className="select-none" onDragStart={(e) => e.preventDefault()}>
+              <PresentationSlideStage
+                slide={activeSlide}
+                slideIndex={activeSlideIndex}
+                totalSlides={slides.length}
+                visiblePointCount={state.visiblePointCount}
+                themeId={state.themeId}
+                globalTransition={state.transitionEffect || 'drop'}
+                dimPreviousPoints={Boolean(state.dimPreviousPoints)}
+                officeName={state.officeName}
+                presenterName={state.presenterName}
+                academicYear={fallbackMeeting?.academicYear || '2026/2027'}
+                size="public"
+              />
+            </div>
+
+            {/* Interactive Slide Participation Widget (Poll/Election or Q&A) */}
+            {activeInteractionMode !== 'none' && (
+              <section
+                aria-label="Ushiriki wa Wajumbe"
+                className="bg-white text-slate-900 border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 shadow-lg"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                  <div className="flex items-center gap-2">
+                    {activeInteractionMode === 'poll' ? (
+                      <BarChart3 className="w-4 h-4 text-blue-900" />
+                    ) : (
+                      <MessageSquareText className="w-4 h-4 text-blue-900" />
+                    )}
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {activeInteractionMode === 'poll'
+                        ? 'Piga Kura / Fanya Uchaguzi Sasa'
+                        : 'Toa Jibu au Mchango Wako Sasa'}
+                    </h3>
+                  </div>
+                  <span className="text-xs text-slate-500 font-mono-tabular">
+                    {activeSlide.interactionOpen ? 'Dirisha Liko Wazi' : 'Dirisha Limefungwa'}
+                  </span>
+                </div>
+
+                {activeSlide.interactionQuestion && (
+                  <p className="text-sm font-semibold text-slate-900">
+                    {activeSlide.interactionQuestion}
+                  </p>
+                )}
+
+                {activeInteractionMode === 'poll' && (
+                  <div className="space-y-3">
+                    {!activeSlide.interactionOpen && !myPollVote ? (
+                      <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                        Upigaji kura kwenye slide hii bado haujafunguliwa au umeshafungwa na Mwasilishaji.
+                      </p>
+                    ) : myPollVote ? (
+                      <div className="flex items-center gap-2 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3 font-medium">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span>
+                          Umeshapiga kura: <span className="font-bold">{myPollVote}</span> (Imerekodiwa kwa Mwasilishaji).
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {activeOptions.map((opt, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            disabled={submittingVote || !activeSlide.interactionOpen}
+                            onClick={() => void handleVoteOption(opt, idx)}
+                            className="w-full text-left px-4 py-3 text-sm font-semibold text-slate-900 bg-slate-50 hover:bg-blue-900 hover:text-white border border-slate-300 hover:border-blue-900 rounded-xl transition-colors disabled:opacity-50 min-h-[44px]"
+                          >
+                            {idx + 1}. {opt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeInteractionMode === 'qa' && (
+                  <form onSubmit={handleSubmitQa} className="space-y-3">
+                    {!activeSlide.interactionOpen ? (
+                      <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                        Mwasilishaji bado hajafungua au ameshafunga nafasi ya kuandika majibu kwenye slide hii.
+                      </p>
+                    ) : (
+                      <>
+                        <textarea
+                          rows={3}
+                          required
+                          maxLength={1000}
+                          value={qaDraft}
+                          onChange={(e) => setQaDraft(e.target.value)}
+                          placeholder="Andika jibu lako, pendekezo au swali hapa..."
+                          className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-slate-900"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-500">
+                            Majibu yanatumwa moja kwa moja kwa {state.presenterName}
+                            {(qaSubmittedCount[activeSlide.id] || 0) > 0
+                              ? ` · Umetuma ${qaSubmittedCount[activeSlide.id]}`
+                              : ''}
+                          </span>
+                          <button
+                            type="submit"
+                            disabled={submittingQa || qaDraft.trim().length === 0}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-50 min-h-[44px]"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            {submittingQa ? 'Inatuma...' : 'Tuma Jibu Kwa Mwasilishaji'}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </form>
+                )}
+
+                {interactionNotice && (
+                  <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                    {interactionNotice}
+                  </p>
+                )}
+                {interactionError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                    {interactionError}
+                  </p>
+                )}
+              </section>
+            )}
           </div>
         )}
       </main>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, CheckCircle2, EyeOff, Lock, Sparkles, Users } from 'lucide-react';
+import { Award, BarChart3, CheckCircle2, EyeOff, Lock, MessageSquareText, Sparkles, Users } from 'lucide-react';
 import { DEFAULT_HEADER_BAR_COLORS } from '../data/cnmsConstants';
 import type {
   PresentationSlide,
@@ -105,6 +105,8 @@ interface PresentationSlideStageProps {
   visiblePointCount: number;
   showAllPoints?: boolean;
   isPresenterView?: boolean;
+  presenterPollCounts?: number[];
+  presenterTotalResponses?: number;
   themeId: PresentationThemeId;
   globalTransition?: PresentationTransitionEffect;
   dimPreviousPoints?: boolean;
@@ -124,6 +126,8 @@ export const PresentationSlideStage: React.FC<PresentationSlideStageProps> = ({
   visiblePointCount,
   showAllPoints = false,
   isPresenterView = false,
+  presenterPollCounts,
+  presenterTotalResponses,
   themeId,
   globalTransition = 'drop',
   dimPreviousPoints = false,
@@ -212,6 +216,84 @@ export const PresentationSlideStage: React.FC<PresentationSlideStageProps> = ({
               ))}
             </ul>
           </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderInteractiveStagePreview = () => {
+    const mode = slide.interactionMode || 'none';
+    if (mode === 'none') return null;
+
+    const options = (slide.interactionOptions || []).filter((o) => o.trim().length > 0);
+    const counts = isPresenterView && presenterPollCounts
+      ? presenterPollCounts
+      : slide.pollCounts || [];
+    const totalCount = isPresenterView && typeof presenterTotalResponses === 'number'
+      ? presenterTotalResponses
+      : slide.totalResponsesCount ?? counts.reduce((acc, n) => acc + n, 0);
+    const showTallies = mode === 'poll' && (isPresenterView || Boolean(slide.showResultsToAudience));
+
+    return (
+      <div className={`mt-5 border rounded-xl p-4 text-left space-y-3 ${theme.softPanel}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className={`inline-flex items-center gap-1.5 font-bold ${theme.accentText}`}>
+            {mode === 'poll' ? (
+              <BarChart3 className="w-4 h-4" />
+            ) : (
+              <MessageSquareText className="w-4 h-4" />
+            )}
+            {mode === 'poll' ? 'Ushiriki: Kura / Uchaguzi wa Moja kwa Moja' : 'Ushiriki: Swali la Wajumbe'}
+          </span>
+          <span className={`font-mono-tabular text-[11px] ${theme.sub}`}>
+            {slide.interactionOpen ? 'Inapokea Majibu Sasa' : 'Imefungwa'}
+            {totalCount > 0 ? ` · Majibu ${totalCount}` : ''}
+          </span>
+        </div>
+
+        {slide.interactionQuestion && (
+          <p className={`font-semibold ${size === 'fullscreen' ? 'text-lg sm:text-xl' : 'text-sm sm:text-base'}`}>
+            {slide.interactionQuestion}
+          </p>
+        )}
+
+        {mode === 'poll' && options.length > 0 && (
+          <div className="space-y-2">
+            {options.map((opt, idx) => {
+              const count = counts[idx] || 0;
+              const pct = totalCount > 0 ? Math.round((count / totalCount) * 100) : 0;
+              return (
+                <div key={idx} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                    <span className="font-medium">
+                      {idx + 1}. {opt}
+                    </span>
+                    {showTallies && (
+                      <span className={`font-mono-tabular text-xs font-semibold ${theme.accentText}`}>
+                        {count} ({pct}%)
+                      </span>
+                    )}
+                  </div>
+                  {showTallies && (
+                    <div className="w-full h-2 rounded-full bg-black/20 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${theme.bulletDot}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {mode === 'qa' && (
+          <p className={`text-xs ${theme.sub}`}>
+            {slide.interactionOpen
+              ? 'Wajumbe wanaweza kuandika majibu au maoni yao moja kwa moja kwenye skrini zao.'
+              : 'Mpokeaji wa majibu bado hajafungua dirisha la kujibu kwenye slide hii.'}
+          </p>
         )}
       </div>
     );
@@ -535,6 +617,7 @@ export const PresentationSlideStage: React.FC<PresentationSlideStageProps> = ({
           )}
         </div>
 
+        {renderInteractiveStagePreview()}
         {renderPresenterPrivacyBlocks()}
       </div>
 
