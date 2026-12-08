@@ -310,15 +310,15 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({ onNavigate }) => {
         <button
           type="button"
           onClick={() => onNavigate('meetings')}
-          className="md:col-span-2 bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-slate-300 transition-colors flex items-start justify-between gap-4"
+          className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-slate-300 transition-colors flex items-start justify-between gap-4"
         >
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
               <CalendarDays className="w-4 h-4 text-blue-900" />
-              Vikao, Agenda, Fomu za Mahudhurio (QR) &amp; Live Presentation
+              Vikao, Agenda, Mahudhurio (QR) &amp; Live Presentation
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Itisha kikao cha viongozi, wanafunzi au mchanganyiko; tengeneza fomu za mahudhurio automatically (PDF/Word), QR ya udhuru/mahudhurio, na endesha Live PPTX Presentation bila waya kwenye simu za washiriki.
+              Itisha kikao, tengeneza fomu za mahudhurio automatically (PDF/Word), QR ya udhuru/mahudhurio, na endesha Live PPTX Presentation bila waya.
             </p>
           </div>
           <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 mt-1" />

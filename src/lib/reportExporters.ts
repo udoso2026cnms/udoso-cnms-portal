@@ -512,7 +512,7 @@ export function buildReportPdfBlob(payload: ReportExportPayload): Blob {
     isMerged,
   } = payload;
 
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   const pageWidth = 210;
   const pageHeight = 297;
   const marginX = 14;

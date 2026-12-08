@@ -593,3 +593,134 @@ export function blocksToPlainText(blocks: RichDocBlock[]): string {
     .join('\n\n')
     .slice(0, 3800);
 }
+
+function cleanSegmentForFirestore(seg: RichTextSegment): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    text: typeof seg?.text === 'string' ? seg.text : '',
+  };
+  if (seg?.bold) out.bold = true;
+  if (seg?.italic) out.italic = true;
+  if (seg?.underline) out.underline = true;
+  if (seg?.strike) out.strike = true;
+  if (seg?.sup) out.sup = true;
+  if (seg?.sub) out.sub = true;
+  if (seg?.color) out.color = seg.color;
+  if (seg?.bgColor) out.bgColor = seg.bgColor;
+  if (typeof seg?.fontSizePt === 'number' && !Number.isNaN(seg.fontSizePt)) {
+    out.fontSizePt = seg.fontSizePt;
+  }
+  if (seg?.fontFamily) out.fontFamily = seg.fontFamily;
+  return out;
+}
+
+/**
+ * Firestore rejects nested arrays (Array<Array<...>>).
+ * Encodes list `items` as `{ segments: [...] }` and `tableRows` as `{ cells: [{ segments: [...] }] }`
+ * so every block document is 100% Firestore-compliant while remaining lossless.
+ */
+export function serializeBlocksForFirestore(
+  blocks: RichDocBlock[],
+): Record<string, unknown>[] {
+  return (blocks || []).map((b) => {
+    const out: Record<string, unknown> = {
+      id: b.id,
+      type: b.type,
+    };
+    if (b.align) out.align = b.align;
+    if (typeof b.indent === 'number' && b.indent !== 0) out.indent = b.indent;
+    if (typeof b.lineHeight === 'number' && !Number.isNaN(b.lineHeight)) {
+      out.lineHeight = b.lineHeight;
+    }
+    if (Array.isArray(b.segments)) {
+      out.segments = b.segments.map(cleanSegmentForFirestore);
+    }
+    if (Array.isArray(b.items)) {
+      out.items = b.items.map((itemSegs) => ({
+        segments: (Array.isArray(itemSegs) ? itemSegs : []).map(cleanSegmentForFirestore),
+      }));
+    }
+    if (Array.isArray(b.tableRows)) {
+      out.tableRows = b.tableRows.map((row) => ({
+        cells: (Array.isArray(row) ? row : []).map((cellSegs) => ({
+          segments: (Array.isArray(cellSegs) ? cellSegs : []).map(cleanSegmentForFirestore),
+        })),
+      }));
+    }
+    if (typeof b.tableHasHeader === 'boolean') {
+      out.tableHasHeader = b.tableHasHeader;
+    }
+    return out;
+  });
+}
+
+function normalizeSegmentArray(raw: unknown): RichTextSegment[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((s) => {
+    const obj = (s && typeof s === 'object' ? s : {}) as Partial<RichTextSegment>;
+    const seg: RichTextSegment = {
+      text: typeof obj.text === 'string' ? obj.text : '',
+    };
+    if (obj.bold) seg.bold = true;
+    if (obj.italic) seg.italic = true;
+    if (obj.underline) seg.underline = true;
+    if (obj.strike) seg.strike = true;
+    if (obj.sup) seg.sup = true;
+    if (obj.sub) seg.sub = true;
+    if (typeof obj.color === 'string' && obj.color) seg.color = obj.color;
+    if (typeof obj.bgColor === 'string' && obj.bgColor) seg.bgColor = obj.bgColor;
+    if (typeof obj.fontSizePt === 'number') seg.fontSizePt = obj.fontSizePt;
+    if (typeof obj.fontFamily === 'string' && obj.fontFamily) seg.fontFamily = obj.fontFamily;
+    return seg;
+  });
+}
+
+/**
+ * Decodes Firestore-safe `{ segments }` / `{ cells }` blocks back into standard RichDocBlock[],
+ * while staying backward-compatible with raw in-memory array blocks.
+ */
+export function deserializeBlocksFromFirestore(rawBlocks: unknown): RichDocBlock[] {
+  if (!Array.isArray(rawBlocks)) return [];
+  return rawBlocks.map((entry, idx) => {
+    const raw = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+    const blk: RichDocBlock = {
+      id: typeof raw.id === 'string' && raw.id ? raw.id : `blk_${idx}`,
+      type: (typeof raw.type === 'string' ? raw.type : 'paragraph') as RichDocBlock['type'],
+    };
+    if (typeof raw.align === 'string') blk.align = raw.align as RichDocBlock['align'];
+    if (typeof raw.indent === 'number') blk.indent = raw.indent;
+    if (typeof raw.lineHeight === 'number') blk.lineHeight = raw.lineHeight;
+    if (Array.isArray(raw.segments)) {
+      blk.segments = normalizeSegmentArray(raw.segments);
+    }
+    if (Array.isArray(raw.items)) {
+      blk.items = raw.items.map((it) => {
+        if (Array.isArray(it)) return normalizeSegmentArray(it);
+        if (it && typeof it === 'object' && Array.isArray((it as { segments?: unknown }).segments)) {
+          return normalizeSegmentArray((it as { segments: unknown }).segments);
+        }
+        return [{ text: '' }];
+      });
+    }
+    if (Array.isArray(raw.tableRows)) {
+      blk.tableRows = raw.tableRows.map((row) => {
+        const rawCells = Array.isArray(row)
+          ? row
+          : row && typeof row === 'object' && Array.isArray((row as { cells?: unknown }).cells)
+            ? (row as { cells: unknown[] }).cells
+            : [];
+        return rawCells.map((cell) => {
+          if (Array.isArray(cell)) return normalizeSegmentArray(cell);
+          if (cell && typeof cell === 'object' && Array.isArray((cell as { segments?: unknown }).segments)) {
+            return normalizeSegmentArray((cell as { segments: unknown }).segments);
+          }
+          return [{ text: '' }];
+        });
+      });
+    }
+    if (typeof raw.tableHasHeader === 'boolean') {
+      blk.tableHasHeader = raw.tableHasHeader;
+    }
+    return blk;
+  });
+}
+

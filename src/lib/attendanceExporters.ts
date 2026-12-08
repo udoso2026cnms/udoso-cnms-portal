@@ -557,7 +557,7 @@ export function exportAttendanceSheetPdf(payload: AttendanceExportPayload): void
   const { meeting, branding, officeHeaderLine, academicYear } = payload;
   const specs = buildAttendanceTableSpecs(payload);
 
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   const pageWidth = 210;
   const pageHeight = 297;
   const marginX = 14;

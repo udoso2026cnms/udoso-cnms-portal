@@ -39,6 +39,10 @@ import {
   migrateOfficeNamesToCnms,
   seedHistoricalReports2026,
 } from '../lib/historicalSeeder';
+import {
+  ensureExtractedSignStampsSynced,
+  ensureOwnExtractedAssetIfMissing,
+} from '../lib/signatureStampSeeder';
 import type {
   AccessRequest,
   BrandingConfig,
@@ -103,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [emailBindings, setEmailBindings] = useState<EmailBinding[]>([]);
   const [officeAccessEmails, setOfficeAccessEmails] = useState<string[]>([]);
   const [previewOfficeId, setPreviewOfficeId] = useState<OfficeId | null>(null);
+  const [assetSyncTick, setAssetSyncTick] = useState(0);
 
   useEffect(() => {
     void testConnection();
@@ -388,12 +393,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       await ensureGavanaQrAsset(adminUid);
+      await ensureExtractedSignStampsSynced(adminUid);
       await seedHistoricalReports2026({ adminUid, adminEmail });
 
       // Ensure scoped officeAccess/{officeId} exists for all 8 offices so co-leaders share office docs cleanly
       const allBindingsSnap = await getDocs(collection(db, 'emailDirectory')).catch(() => null);
+      const allBindings = allBindingsSnap
+        ? allBindingsSnap.docs.map((d) => d.data() as EmailBinding)
+        : [];
+
       if (allBindingsSnap) {
-        const allBindings = allBindingsSnap.docs.map((d) => d.data() as EmailBinding);
         const existingOfficeAccessSnap = await getDocs(collection(db, 'officeAccess')).catch(() => null);
         if (!existingOfficeAccessSnap || existingOfficeAccessSnap.size < INITIAL_OFFICES.length) {
           const batch = writeBatch(db);
@@ -414,6 +423,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await batch.commit();
         }
       }
+      setAssetSyncTick((t) => t + 1);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'initial_seed');
     }
@@ -532,6 +542,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!authReady || !firebaseUser || !userAccount?.active) return;
     void loadAllAssetsOnce();
+    if (userAccount.role !== 'admin') {
+      void ensureOwnExtractedAssetIfMissing({
+        uid: firebaseUser.uid,
+        leaderId: userAccount.leaderId,
+        officeId: userAccount.officeId,
+      }).then((changed) => {
+        if (changed) void loadAllAssetsOnce();
+      });
+    }
 
     const activeOffice =
       userAccount.role === 'admin' && previewOfficeId ? previewOfficeId : userAccount.officeId;
@@ -576,6 +595,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     previewOfficeId,
     offices.length,
     leaders.length,
+    assetSyncTick,
   ]);
 
   const signInWithGoogle = async (): Promise<void> => {

@@ -2,7 +2,11 @@ import { collection, getDocs } from 'firebase/firestore';
 import JSZip from 'jszip';
 import { db } from './firebase';
 import { buildReportDocxBlob, buildReportPdfBlob } from './reportExporters';
-import { blocksToPlainText, blocksToSafeHtml } from './richDocUtils';
+import {
+  blocksToPlainText,
+  blocksToSafeHtml,
+  deserializeBlocksFromFirestore,
+} from './richDocUtils';
 import type {
   BrandingConfig,
   CongratsPoster,
@@ -161,8 +165,15 @@ export async function exportHandoverArchiveZip(
       return targetOfficeSet.has(d.targetOfficeId) || targetOfficeSet.has(d.createdByOfficeId);
     });
 
-  const studioDocs = (studioSnap?.docs.map((d) => d.data() as OfficialAnnouncementDoc) || [])
-    .filter((docItem) => targetOfficeSet.has(docItem.officeId));
+  const studioDocs = (
+    studioSnap?.docs.map((d) => {
+      const raw = d.data() as OfficialAnnouncementDoc;
+      return {
+        ...raw,
+        blocks: deserializeBlocksFromFirestore(raw.blocks),
+      };
+    }) || []
+  ).filter((docItem) => targetOfficeSet.has(docItem.officeId));
 
   const posters = (postersSnap?.docs.map((d) => d.data() as CongratsPoster) || [])
     .filter((p) => targetOfficeSet.has(p.officeId));

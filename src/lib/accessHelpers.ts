@@ -111,6 +111,10 @@ export async function syncLeaderEmailAcrossDocs(
       name: 'meetings',
       matchFn: (d) => d.officeId === officeId,
     },
+    {
+      name: 'meetingMinutes',
+      matchFn: (d) => d.officeId === officeId,
+    },
   ];
 
   try {
@@ -160,6 +164,7 @@ export async function removeLeaderEmailFromDocs(
     'monthlyReports',
     'congratsPosters',
     'meetings',
+    'meetingMinutes',
   ];
 
   try {

@@ -549,8 +549,12 @@
         "stampRotation": { "type": "integer" },
         "stampSizePx": { "type": "integer" },
         "signatureRotation": { "type": "integer" },
+        "signatureSizePx": { "type": "integer" },
         "stampOffsetX": { "type": "integer" },
         "stampOffsetY": { "type": "integer" },
+        "stampDateEnabled": { "type": "boolean" },
+        "stampDateText": { "type": "string", "maxLength": 32 },
+        "stampDateColor": { "type": "string", "enum": ["blue", "black"] },
         "createdByUid": { "type": "string", "maxLength": 128 },
         "createdByEmail": { "type": "string", "maxLength": 160 },
         "createdByName": { "type": "string", "maxLength": 120 },
@@ -671,6 +675,104 @@
         "createdByUid", "createdByEmail", "allowedEmails",
         "createdAt", "updatedAt"
       ]
+    },
+    "ExtractedAssetsMeta": {
+      "title": "ExtractedAssetsMeta",
+      "description": "Tracks one-time upload version of extracted official signatures and secretariat stamps.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "maxLength": 40 },
+        "syncedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "syncedByUid", "updatedAt"]
+    },
+    "MeetingMinute": {
+      "title": "MeetingMinute",
+      "description": "Official meeting minutes authored and managed strictly per CNMS office/secretariat with signatures, stamp, handwritten date, and official footer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "meetingDateIso": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "meetingDateLabel": { "type": "string", "maxLength": 60 },
+        "meetingTime": { "type": "string", "maxLength": 60 },
+        "venue": { "type": "string", "maxLength": 200 },
+        "chairperson": { "type": "string", "maxLength": 180 },
+        "secretaryCoordinator": { "type": "string", "maxLength": 180 },
+        "participantsSummary": { "type": "string", "maxLength": 400 },
+        "title": { "type": "string", "maxLength": 320 },
+        "blocks": { "type": "array" },
+        "bodyFontFamily": { "type": "string", "maxLength": 60 },
+        "bodyLineHeight": { "type": "number" },
+        "headerBarColors": { "type": "array" },
+        "headerBarHeightPx": { "type": "integer" },
+        "headerBarWidthPct": { "type": "integer" },
+        "signatoryLeaderIds": { "type": "array" },
+        "signOffDateText": { "type": "string", "maxLength": 32 },
+        "signOffDateColor": { "type": "string", "enum": ["blue", "black"] },
+        "includeSignOffDateInk": { "type": "boolean" },
+        "includeStamp": { "type": "boolean" },
+        "includeQr": { "type": "boolean" },
+        "stampPlacement": {
+          "type": "string",
+          "enum": [
+            "beside_signature",
+            "below_name_center",
+            "right_margin",
+            "overlap_right",
+            "beside_right",
+            "center_above"
+          ]
+        },
+        "stampRotation": { "type": "integer" },
+        "stampSizePx": { "type": "integer" },
+        "signatureRotation": { "type": "integer" },
+        "signatureSizePx": { "type": "integer" },
+        "stampOffsetX": { "type": "integer" },
+        "stampOffsetY": { "type": "integer" },
+        "stampDateEnabled": { "type": "boolean" },
+        "stampDateText": { "type": "string", "maxLength": 32 },
+        "stampDateColor": { "type": "string", "enum": ["blue", "black"] },
+        "footerLine1Override": { "type": "string", "maxLength": 200 },
+        "footerLine2Override": { "type": "string", "maxLength": 200 },
+        "footerContactOverride": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["draft", "final"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "officeId",
+        "officeName",
+        "meetingDateIso",
+        "meetingDateLabel",
+        "meetingTime",
+        "venue",
+        "chairperson",
+        "secretaryCoordinator",
+        "participantsSummary",
+        "title",
+        "blocks",
+        "signatoryLeaderIds",
+        "signOffDateText",
+        "signOffDateColor",
+        "includeSignOffDateInk",
+        "includeStamp",
+        "includeQr",
+        "status",
+        "createdByUid",
+        "createdByEmail",
+        "createdByName",
+        "allowedEmails",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -685,6 +787,10 @@
     "/settings/whatsappGroups": {
       "schema": { "$ref": "#/entities/WhatsAppGroupsConfig" },
       "description": "Official WhatsApp group invite links for Year 1, 2, 3 CRs and custom groups."
+    },
+    "/settings/extractedAssetsMeta": {
+      "schema": { "$ref": "#/entities/ExtractedAssetsMeta" },
+      "description": "Idempotent version marker for extracted official signatures and stamps upload."
     },
     "/reportSettings/{monthKey}": {
       "schema": { "$ref": "#/entities/ReportMonthSettings" },
@@ -789,6 +895,10 @@
     "/congratsPosters/{posterId}": {
       "schema": { "$ref": "#/entities/CongratsPoster" },
       "description": "Congratulatory and birthday posters per office."
+    },
+    "/meetingMinutes/{minuteId}": {
+      "schema": { "$ref": "#/entities/MeetingMinute" },
+      "description": "Official meeting minutes scoped strictly per office/secretariat."
     }
   }
 }

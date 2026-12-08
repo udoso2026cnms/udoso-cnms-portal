@@ -1,4 +1,4 @@
-import { toPng } from 'html-to-image';
+import { toJpeg, toPng } from 'html-to-image';
 
 /**
  * Client-side image, ink-extraction & attachment compression helpers
@@ -357,9 +357,56 @@ export async function captureElementToPng(
     backgroundColor?: string;
   } = {},
 ): Promise<string> {
+  await waitForNodeImages(node);
   return toPng(node, {
     pixelRatio: options.pixelRatio ?? 2,
     backgroundColor: options.backgroundColor,
+    cacheBust: true,
+    skipFonts: true,
+    fontEmbedCSS: '',
+  });
+}
+
+async function waitForNodeImages(node: HTMLElement): Promise<void> {
+  const imgs = Array.from(node.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map(async (img) => {
+      try {
+        if (!img.complete) {
+          await new Promise<void>((resolve) => {
+            const done = () => resolve();
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+            window.setTimeout(done, 1500);
+          });
+        }
+        if (typeof img.decode === 'function') {
+          await img.decode().catch(() => {});
+        }
+      } catch {
+        // ignore broken/unloaded img
+      }
+    }),
+  );
+}
+
+/**
+ * Captures a DOM element as a crisp, lightweight JPEG data URL for compact PDF generation.
+ * Reduces multi-page PDF size by ~10x-20x compared to lossless PNG while preserving readability.
+ */
+export async function captureElementToCompressedJpeg(
+  node: HTMLElement,
+  options: {
+    pixelRatio?: number;
+    quality?: number;
+    backgroundColor?: string;
+  } = {},
+): Promise<string> {
+  await waitForNodeImages(node);
+  return toJpeg(node, {
+    pixelRatio: options.pixelRatio ?? 1.55,
+    quality: options.quality ?? 0.78,
+    backgroundColor: options.backgroundColor ?? '#FFFFFF',
     cacheBust: true,
     skipFonts: true,
     fontEmbedCSS: '',

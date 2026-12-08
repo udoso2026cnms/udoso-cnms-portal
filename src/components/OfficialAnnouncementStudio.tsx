@@ -5,6 +5,7 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  Calendar,
   ChevronDown,
   ChevronUp,
   Download,
@@ -59,17 +60,27 @@ import {
 import { computeAllowedEmails } from '../lib/accessHelpers';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  captureElementToCompressedJpeg,
   captureElementToPng,
   processInkAssetToTransparentPng,
   type InkStyle,
 } from '../lib/imageUtils';
+import {
+  buildHandwrittenDateSvgDataUrl,
+  displayDateToIsoDate,
+  isoDateToDisplayDate,
+  officeStampHasDateLine,
+  type StampDateInkColor,
+} from '../lib/handwrittenDate';
 import { buildGavanaContactsQrText, generateQrDataUrl } from '../lib/qrContacts';
 import {
   blocksToPlainText,
   blocksToSafeHtml,
+  deserializeBlocksFromFirestore,
   paginateBlocks,
   parseRichHtmlToBlocks,
   sanitizePastedHtml,
+  serializeBlocksForFirestore,
 } from '../lib/richDocUtils';
 import type {
   OfficialAnnouncementDoc,
@@ -97,6 +108,61 @@ const FONT_FAMILIES = [
 ];
 
 const FONT_SIZES_PT = [10, 11, 12, 13, 14, 16, 18, 20, 24];
+
+interface OfficeStampPrefs {
+  stampPlacement: StampPlacement;
+  stampRotation: number;
+  stampSizePx: number;
+  signatureRotation: number;
+  signatureSizePx: number;
+  stampOffsetX: number;
+  stampOffsetY: number;
+  stampDateEnabled: boolean;
+  stampDateColor: StampDateInkColor;
+}
+
+function getDefaultOfficeStampPrefs(officeId: string): OfficeStampPrefs {
+  const isGavana = officeId === 'ofisi_ya_gavana';
+  return {
+    stampPlacement: 'beside_signature',
+    stampRotation: 0,
+    stampSizePx: isGavana ? 165 : 196,
+    signatureRotation: 0,
+    signatureSizePx: 42,
+    stampOffsetX: 0,
+    stampOffsetY: 0,
+    stampDateEnabled: !isGavana,
+    stampDateColor: 'blue',
+  };
+}
+
+function readOfficeStampPrefs(officeId: string): OfficeStampPrefs {
+  const defaults = getDefaultOfficeStampPrefs(officeId);
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(`udoso_office_stamp_prefs_v2_${officeId}`);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<OfficeStampPrefs>;
+    const isGavana = officeId === 'ofisi_ya_gavana';
+    return {
+      stampPlacement: parsed.stampPlacement || defaults.stampPlacement,
+      stampRotation: typeof parsed.stampRotation === 'number' ? parsed.stampRotation : defaults.stampRotation,
+      stampSizePx: typeof parsed.stampSizePx === 'number' ? parsed.stampSizePx : defaults.stampSizePx,
+      signatureRotation: typeof parsed.signatureRotation === 'number' ? parsed.signatureRotation : defaults.signatureRotation,
+      signatureSizePx: typeof parsed.signatureSizePx === 'number' ? parsed.signatureSizePx : defaults.signatureSizePx,
+      stampOffsetX: typeof parsed.stampOffsetX === 'number' ? parsed.stampOffsetX : defaults.stampOffsetX,
+      stampOffsetY: typeof parsed.stampOffsetY === 'number' ? parsed.stampOffsetY : defaults.stampOffsetY,
+      stampDateEnabled: isGavana
+        ? false
+        : typeof parsed.stampDateEnabled === 'boolean'
+          ? parsed.stampDateEnabled
+          : true,
+      stampDateColor: parsed.stampDateColor === 'black' ? 'black' : 'blue',
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 const RenderSegments: React.FC<{ segments?: RichTextSegment[] }> = ({ segments = [] }) => (
   <>
@@ -210,12 +276,33 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
   const [signatoryIds, setSignatoryIds] = useState<string[]>([]);
   const [includeStamp, setIncludeStamp] = useState(true);
   const [includeQr, setIncludeQr] = useState(true);
-  const [stampPlacement, setStampPlacement] = useState<StampPlacement>('beside_signature');
-  const [stampRotation, setStampRotation] = useState<number>(0);
-  const [stampSizePx, setStampSizePx] = useState<number>(165);
-  const [signatureRotation, setSignatureRotation] = useState<number>(0);
-  const [stampOffsetX, setStampOffsetX] = useState<number>(0);
-  const [stampOffsetY, setStampOffsetY] = useState<number>(0);
+  const initialStampPrefs = readOfficeStampPrefs(effectiveOfficeId);
+  const [stampPlacement, setStampPlacement] = useState<StampPlacement>(
+    initialStampPrefs.stampPlacement,
+  );
+  const [stampRotation, setStampRotation] = useState<number>(initialStampPrefs.stampRotation);
+  const [stampSizePx, setStampSizePx] = useState<number>(initialStampPrefs.stampSizePx);
+  const [signatureRotation, setSignatureRotation] = useState<number>(
+    initialStampPrefs.signatureRotation,
+  );
+  const [signatureSizePx, setSignatureSizePx] = useState<number>(
+    initialStampPrefs.signatureSizePx,
+  );
+  const [stampOffsetX, setStampOffsetX] = useState<number>(initialStampPrefs.stampOffsetX);
+  const [stampOffsetY, setStampOffsetY] = useState<number>(initialStampPrefs.stampOffsetY);
+  const [stampDateEnabled, setStampDateEnabled] = useState<boolean>(
+    initialStampPrefs.stampDateEnabled,
+  );
+  const [stampDateText, setStampDateText] = useState<string>(() => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  });
+  const [stampDateColor, setStampDateColor] = useState<StampDateInkColor>(
+    initialStampPrefs.stampDateColor,
+  );
   const [stampCleanLevel, setStampCleanLevel] = useState<number>(58);
   const [signatureInkStyle, setSignatureInkStyle] = useState<InkStyle>('original');
   const [uploadingAsset, setUploadingAsset] = useState<string | null>(null);
@@ -250,6 +337,56 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
       }
     }
   }, [branding, activeDocId]);
+
+  useEffect(() => {
+    setActiveDocId(null);
+    const prefs = readOfficeStampPrefs(effectiveOfficeId);
+    setStampPlacement(prefs.stampPlacement);
+    setStampRotation(prefs.stampRotation);
+    setStampSizePx(prefs.stampSizePx);
+    setSignatureRotation(prefs.signatureRotation);
+    setSignatureSizePx(prefs.signatureSizePx);
+    setStampOffsetX(prefs.stampOffsetX);
+    setStampOffsetY(prefs.stampOffsetY);
+    setStampDateEnabled(
+      officeStampHasDateLine(effectiveOfficeId) ? prefs.stampDateEnabled : false,
+    );
+    setStampDateColor(prefs.stampDateColor);
+  }, [effectiveOfficeId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const prefs: OfficeStampPrefs = {
+        stampPlacement,
+        stampRotation,
+        stampSizePx,
+        signatureRotation,
+        signatureSizePx,
+        stampOffsetX,
+        stampOffsetY,
+        stampDateEnabled: officeStampHasDateLine(effectiveOfficeId) ? stampDateEnabled : false,
+        stampDateColor,
+      };
+      window.localStorage.setItem(
+        `udoso_office_stamp_prefs_v2_${effectiveOfficeId}`,
+        JSON.stringify(prefs),
+      );
+    } catch {
+      // ignore localStorage quota errors
+    }
+  }, [
+    effectiveOfficeId,
+    stampPlacement,
+    stampRotation,
+    stampSizePx,
+    signatureRotation,
+    signatureSizePx,
+    stampOffsetX,
+    stampOffsetY,
+    stampDateEnabled,
+    stampDateColor,
+  ]);
 
   useEffect(() => {
     if (!activeDocId && officeLeaders.length > 0) {
@@ -306,7 +443,13 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
       q,
       (snap) => {
         const docs = snap.docs
-          .map((d) => d.data() as OfficialAnnouncementDoc)
+          .map((d) => {
+            const raw = d.data() as OfficialAnnouncementDoc;
+            return {
+              ...raw,
+              blocks: deserializeBlocksFromFirestore(raw.blocks),
+            };
+          })
           .filter((d) => d.officeId === effectiveOfficeId)
           .sort((a, b) => (b.dateText || '').localeCompare(a.dateText || ''));
         setSavedDocs(docs);
@@ -319,6 +462,11 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
   const activeTheme =
     officeThemes.find((t) => t.id === selectedThemeId) || officeThemes[0];
   const officeAsset = officeAssets[effectiveOfficeId];
+  const hasDateLineOnStamp = officeStampHasDateLine(effectiveOfficeId);
+  const handwrittenStampDateUrl = useMemo(() => {
+    if (!hasDateLineOnStamp || !stampDateEnabled || !stampDateText.trim()) return '';
+    return buildHandwrittenDateSvgDataUrl(stampDateText, stampDateColor);
+  }, [hasDateLineOnStamp, stampDateEnabled, stampDateText, stampDateColor]);
   const resolvedFooterQr =
     customQrDataUrl ||
     officeAsset?.qrBarcodeDataUrl ||
@@ -509,7 +657,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
       themeId: activeTheme.id,
       dateText: dateText.trim() || '04/12/2026',
       title: title.trim() || 'TAARIFA KWA UMMA',
-      blocks: blocks.slice(0, 120),
+      blocks: serializeBlocksForFirestore(blocks.slice(0, 120)),
       bodyFontFamily,
       bodyLineHeight,
       headerBarColors:
@@ -523,8 +671,12 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
       stampRotation: Math.round(stampRotation),
       stampSizePx: Math.round(stampSizePx),
       signatureRotation: Math.round(signatureRotation),
+      signatureSizePx: Math.round(signatureSizePx),
       stampOffsetX: Math.round(stampOffsetX),
       stampOffsetY: Math.round(stampOffsetY),
+      stampDateEnabled: hasDateLineOnStamp ? stampDateEnabled : false,
+      stampDateText: hasDateLineOnStamp ? stampDateText.trim().slice(0, 32) : '',
+      stampDateColor,
       createdByUid: firebaseUser.uid,
       createdByEmail: userAccount.emailLower,
       createdByName: userAccount.fullName,
@@ -719,8 +871,24 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     if (typeof item.stampRotation === 'number') setStampRotation(item.stampRotation);
     if (typeof item.stampSizePx === 'number') setStampSizePx(item.stampSizePx);
     if (typeof item.signatureRotation === 'number') setSignatureRotation(item.signatureRotation);
+    if (typeof item.signatureSizePx === 'number') {
+      setSignatureSizePx(item.signatureSizePx);
+    } else {
+      setSignatureSizePx(42);
+    }
     if (typeof item.stampOffsetX === 'number') setStampOffsetX(item.stampOffsetX);
     if (typeof item.stampOffsetY === 'number') setStampOffsetY(item.stampOffsetY);
+    if (officeStampHasDateLine(item.officeId)) {
+      setStampDateEnabled(
+        typeof item.stampDateEnabled === 'boolean' ? item.stampDateEnabled : true,
+      );
+      if (item.stampDateText) setStampDateText(item.stampDateText);
+      if (item.stampDateColor === 'black' || item.stampDateColor === 'blue') {
+        setStampDateColor(item.stampDateColor);
+      }
+    } else {
+      setStampDateEnabled(false);
+    }
     if (editorRef.current) {
       editorRef.current.innerHTML = blocksToSafeHtml(item.blocks);
     }
@@ -804,14 +972,27 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     setDownloading(true);
     setFeedback(null);
     try {
-      const urls = await captureAllPagePngs();
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      urls.forEach((dataUrl, idx) => {
-        if (idx > 0) pdf.addPage();
-        pdf.addImage(dataUrl, 'PNG', 0, 0, 210, 297);
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true,
       });
+      let pageCount = 0;
+      for (let i = 0; i < pages.length; i += 1) {
+        const node = pageRefs.current[i];
+        if (!node) continue;
+        const jpegUrl = await captureElementToCompressedJpeg(node, {
+          pixelRatio: 1.6,
+          quality: 0.8,
+          backgroundColor: '#FFFFFF',
+        });
+        if (pageCount > 0) pdf.addPage();
+        pdf.addImage(jpegUrl, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        pageCount += 1;
+      }
       pdf.save(`UDOSO_CNMS_Tangazo_${Date.now()}.pdf`);
-      setFeedback(`PDF yenye kurasa ${urls.length} imepakuliwa.`);
+      setFeedback(`PDF iliyobanwa (compressed) yenye kurasa ${pageCount} imepakuliwa.`);
     } catch (err) {
       setFeedback(
         err instanceof Error ? err.message : 'Imeshindwa kutengeneza faili la PDF.',
@@ -1538,50 +1719,91 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             </div>
 
             {signatoryIds.length > 0 && (
-              <div className="border border-slate-200 rounded-lg p-3 bg-slate-50/60 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-700">
-                    Zungusha Sahihi (0° – 360°)
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={0}
-                      max={360}
-                      value={signatureRotation}
-                      onChange={(e) =>
-                        setSignatureRotation(
-                          Math.max(0, Math.min(360, Number(e.target.value) || 0)),
-                        )
-                      }
-                      className="w-14 px-1.5 py-0.5 text-[11px] font-mono-tabular border border-slate-300 rounded bg-white text-center"
-                    />
-                    <span className="text-[11px] text-slate-500">°</span>
+              <div className="border border-slate-200 rounded-lg p-3 bg-slate-50/60 space-y-3">
+                {/* Signature Size Control */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Ukubwa wa Sahihi ({signatureSizePx}px)
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[
+                        { label: 'Ndogo', val: 32 },
+                        { label: 'Kawaida', val: 42 },
+                        { label: 'Kati', val: 54 },
+                        { label: 'Kubwa', val: 68 },
+                      ].map((preset) => (
+                        <button
+                          key={preset.val}
+                          type="button"
+                          onClick={() => setSignatureSizePx(preset.val)}
+                          className={`px-1.5 py-0.5 text-[10px] rounded border ${
+                            signatureSizePx === preset.val
+                              ? 'border-blue-900 bg-blue-900 text-white font-semibold'
+                              : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <input
+                    type="range"
+                    min={28}
+                    max={76}
+                    value={signatureSizePx}
+                    onChange={(e) => setSignatureSizePx(Number(e.target.value))}
+                    className="w-full accent-blue-900"
+                  />
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={360}
-                  value={signatureRotation}
-                  onChange={(e) => setSignatureRotation(Number(e.target.value))}
-                  className="w-full accent-blue-900"
-                />
-                <div className="flex items-center gap-1">
-                  {[0, 90, 180, 270, 352].map((deg) => (
-                    <button
-                      key={deg}
-                      type="button"
-                      onClick={() => setSignatureRotation(deg)}
-                      className={`flex-1 py-1 text-[10px] font-mono-tabular rounded border ${
-                        signatureRotation === deg
-                          ? 'border-blue-900 bg-blue-900 text-white'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {deg}°
-                    </button>
-                  ))}
+
+                {/* Signature Rotation Control */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Zungusha Sahihi (0° – 360°)
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={0}
+                        max={360}
+                        value={signatureRotation}
+                        onChange={(e) =>
+                          setSignatureRotation(
+                            Math.max(0, Math.min(360, Number(e.target.value) || 0)),
+                          )
+                        }
+                        className="w-14 px-1.5 py-0.5 text-[11px] font-mono-tabular border border-slate-300 rounded bg-white text-center"
+                      />
+                      <span className="text-[11px] text-slate-500">°</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    value={signatureRotation}
+                    onChange={(e) => setSignatureRotation(Number(e.target.value))}
+                    className="w-full accent-blue-900"
+                  />
+                  <div className="flex items-center gap-1">
+                    {[0, 90, 180, 270, 352].map((deg) => (
+                      <button
+                        key={deg}
+                        type="button"
+                        onClick={() => setSignatureRotation(deg)}
+                        className={`flex-1 py-1 text-[10px] font-mono-tabular rounded border ${
+                          signatureRotation === deg
+                            ? 'border-blue-900 bg-blue-900 text-white'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {deg}°
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -1703,6 +1925,107 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
 
               {includeStamp && officeAsset?.stampDataUrl && (
                 <div className="pt-2.5 border-t border-slate-200 space-y-3">
+                  {/* Handwritten Date Fill Inside Secretariat Stamp (strictly isolated from Ofisi ya Gavana) */}
+                  {hasDateLineOnStamp ? (
+                    <div className="p-2.5 rounded-lg border border-blue-200 bg-white space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-950">
+                          <Calendar className="w-3.5 h-3.5 text-blue-900" />
+                          Tarehe Ndani ya Muhuri (Muandiko wa Mkono)
+                        </span>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={stampDateEnabled}
+                            onChange={(e) => setStampDateEnabled(e.target.checked)}
+                          />
+                          Jaza DATE
+                        </label>
+                      </div>
+
+                      {stampDateEnabled && (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="date"
+                              value={displayDateToIsoDate(stampDateText)}
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  setStampDateText(isoDateToDisplayDate(e.target.value));
+                                }
+                              }}
+                              className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white text-slate-800"
+                            />
+                            <input
+                              type="text"
+                              value={stampDateText}
+                              maxLength={24}
+                              placeholder="08/12/2026"
+                              onChange={(e) => setStampDateText(e.target.value)}
+                              className="flex-1 min-w-[95px] px-2 py-1 text-[11px] font-mono-tabular border border-slate-300 rounded bg-white text-slate-800"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setStampDateText(dateText)}
+                              className="px-2 py-1 text-[10px] font-medium text-blue-900 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 whitespace-nowrap"
+                            >
+                              Tarehe ya Barua
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-medium text-slate-600">
+                              Rangi ya Kalamu:
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setStampDateColor('blue')}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border ${
+                                  stampDateColor === 'blue'
+                                    ? 'border-blue-800 bg-blue-50 text-blue-950 font-semibold'
+                                    : 'border-slate-300 bg-white text-slate-600'
+                                }`}
+                              >
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#1236B8]" />
+                                Bluu
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setStampDateColor('black')}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border ${
+                                  stampDateColor === 'black'
+                                    ? 'border-slate-900 bg-slate-100 text-slate-950 font-semibold'
+                                    : 'border-slate-300 bg-white text-slate-600'
+                                }`}
+                              >
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#18181B]" />
+                                Nyeusi
+                              </button>
+                            </div>
+                          </div>
+
+                          {handwrittenStampDateUrl && (
+                            <div className="flex items-center justify-between px-2.5 py-1 rounded bg-slate-50 border border-dashed border-slate-200">
+                              <span className="text-[10px] text-slate-500">
+                                Muonekano wa Mkono:
+                              </span>
+                              <img
+                                src={handwrittenStampDateUrl}
+                                alt={stampDateText}
+                                className="h-5 w-auto object-contain"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-600">
+                      Muhuri wa <strong className="text-slate-800">Ofisi ya Gavana CNMS</strong> hauna sehemu ya DATE, hivyo tarehe haiwekwi juu ya muhuri huu.
+                    </div>
+                  )}
+
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                       Mkao wa Muhuri (Chini ya Jina · Bila Kufunika Maneno)
@@ -1794,9 +2117,9 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                       </label>
                       <div className="flex items-center gap-1">
                         {[
-                          { label: 'Wastani', val: 135 },
-                          { label: 'Kubwa', val: 165 },
-                          { label: 'Kubwa Sana', val: 205 },
+                          { label: 'Ndogo', val: 155 },
+                          { label: 'Halisi', val: 196 },
+                          { label: 'Kubwa', val: 230 },
                         ].map((preset) => (
                           <button
                             key={preset.val}
@@ -1815,8 +2138,8 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                     </div>
                     <input
                       type="range"
-                      min={95}
-                      max={240}
+                      min={115}
+                      max={260}
                       value={stampSizePx}
                       onChange={(e) => setStampSizePx(Number(e.target.value))}
                       className="w-full accent-blue-900"
@@ -2186,8 +2509,8 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                               signatories.length === 1 &&
                               includeStamp &&
                               Boolean(officeAsset?.stampDataUrl)
-                                ? Math.max(88, Math.round(stampSizePx * 0.72))
-                                : 74;
+                                ? Math.max(signatureSizePx + 30, Math.round(stampSizePx * 0.48))
+                                : Math.max(58, signatureSizePx + 18);
 
                             return (
                               <React.Fragment key={sigLeader.id}>
@@ -2207,10 +2530,13 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                                         src={sigImg}
                                         alt={`Sahihi ya ${sigLeader.fullName}`}
                                         referrerPolicy="no-referrer"
-                                        className="max-h-[64px] max-w-[195px] object-contain mix-blend-multiply relative z-10 pointer-events-none select-none"
+                                        className="object-contain mix-blend-multiply relative z-10 pointer-events-none select-none"
                                         style={{
+                                          height: `${signatureSizePx}px`,
+                                          width: 'auto',
+                                          maxWidth: `${Math.min(225, Math.round(signatureSizePx * 4))}px`,
                                           transform: `rotate(${signatureRotation}deg)`,
-                                          marginBottom: '2px',
+                                          marginBottom: '-2px',
                                         }}
                                       />
                                     )}
@@ -2220,19 +2546,40 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                                       signatories.length === 1 &&
                                       includeStamp &&
                                       officeAsset?.stampDataUrl && (
-                                        <img
-                                          src={officeAsset.stampDataUrl}
-                                          alt="Muhuri wa Ofisi"
-                                          referrerPolicy="no-referrer"
-                                          className="pointer-events-none select-none object-contain mix-blend-multiply opacity-[0.88] absolute z-20"
+                                        <div
+                                          className="pointer-events-none select-none absolute z-20"
                                           style={{
                                             width: stampSizePx,
-                                            height: stampSizePx,
                                             right: -Math.round(stampSizePx * 0.55),
                                             top: '50%',
                                             transform: `translate(${stampOffsetX}px, calc(-50% + ${stampOffsetY}px)) rotate(${stampRotation}deg)`,
                                           }}
-                                        />
+                                        >
+                                          <div className="relative w-full">
+                                            <img
+                                              src={officeAsset.stampDataUrl}
+                                              alt="Muhuri wa Ofisi"
+                                              referrerPolicy="no-referrer"
+                                              className="w-full h-auto block object-contain mix-blend-multiply opacity-[0.9]"
+                                            />
+                                            {handwrittenStampDateUrl && (
+                                              <img
+                                                src={handwrittenStampDateUrl}
+                                                alt={stampDateText}
+                                                className="pointer-events-none select-none mix-blend-multiply absolute"
+                                                style={{
+                                                  left: '29.5%',
+                                                  bottom: '9.5%',
+                                                  height: '12.5%',
+                                                  width: 'auto',
+                                                  maxWidth: '61%',
+                                                  objectFit: 'contain',
+                                                  transform: 'rotate(-0.8deg)',
+                                                }}
+                                              />
+                                            )}
+                                          </div>
+                                        </div>
                                       )}
                                   </div>
 
@@ -2246,17 +2593,38 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                                 </div>
 
                                 {showBetweenDual && officeAsset?.stampDataUrl && (
-                                  <img
-                                    src={officeAsset.stampDataUrl}
-                                    alt="Muhuri wa Ofisi"
-                                    referrerPolicy="no-referrer"
-                                    className="pointer-events-none select-none object-contain mix-blend-multiply opacity-[0.9] shrink-0 z-20"
+                                  <div
+                                    className="pointer-events-none select-none shrink-0 z-20"
                                     style={{
                                       width: stampSizePx,
-                                      height: stampSizePx,
                                       transform: `translate(${stampOffsetX}px, ${stampOffsetY}px) rotate(${stampRotation}deg)`,
                                     }}
-                                  />
+                                  >
+                                    <div className="relative w-full">
+                                      <img
+                                        src={officeAsset.stampDataUrl}
+                                        alt="Muhuri wa Ofisi"
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-auto block object-contain mix-blend-multiply opacity-[0.92]"
+                                      />
+                                      {handwrittenStampDateUrl && (
+                                        <img
+                                          src={handwrittenStampDateUrl}
+                                          alt={stampDateText}
+                                          className="pointer-events-none select-none mix-blend-multiply absolute"
+                                          style={{
+                                            left: '29.5%',
+                                            bottom: '9.5%',
+                                            height: '12.5%',
+                                            width: 'auto',
+                                            maxWidth: '61%',
+                                            objectFit: 'contain',
+                                            transform: 'rotate(-0.8deg)',
+                                          }}
+                                        />
+                                      )}
+                                    </div>
+                                  </div>
                                 )}
                               </React.Fragment>
                             );
@@ -2272,17 +2640,38 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                               (signatories.length === 2 &&
                                 (stampPlacement === 'beside_right' ||
                                   stampPlacement === 'overlap_right'))) && (
-                              <img
-                                src={officeAsset.stampDataUrl}
-                                alt="Muhuri wa Ofisi"
-                                referrerPolicy="no-referrer"
-                                className="pointer-events-none select-none object-contain mix-blend-multiply opacity-[0.9] shrink-0 self-center z-20"
+                              <div
+                                className="pointer-events-none select-none shrink-0 self-center z-20"
                                 style={{
                                   width: stampSizePx,
-                                  height: stampSizePx,
                                   transform: `translate(${stampOffsetX}px, ${stampOffsetY}px) rotate(${stampRotation}deg)`,
                                 }}
-                              />
+                              >
+                                <div className="relative w-full">
+                                  <img
+                                    src={officeAsset.stampDataUrl}
+                                    alt="Muhuri wa Ofisi"
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-auto block object-contain mix-blend-multiply opacity-[0.92]"
+                                  />
+                                  {handwrittenStampDateUrl && (
+                                    <img
+                                      src={handwrittenStampDateUrl}
+                                      alt={stampDateText}
+                                      className="pointer-events-none select-none mix-blend-multiply absolute"
+                                      style={{
+                                        left: '29.5%',
+                                        bottom: '9.5%',
+                                        height: '12.5%',
+                                        width: 'auto',
+                                        maxWidth: '61%',
+                                        objectFit: 'contain',
+                                        transform: 'rotate(-0.8deg)',
+                                      }}
+                                    />
+                                  )}
+                                </div>
+                              </div>
                             )}
 
                           {/* Right Margin stamp option */}
@@ -2290,17 +2679,38 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                             officeAsset?.stampDataUrl &&
                             signatories.length > 0 &&
                             stampPlacement === 'right_margin' && (
-                              <img
-                                src={officeAsset.stampDataUrl}
-                                alt="Muhuri wa Ofisi"
-                                referrerPolicy="no-referrer"
-                                className="pointer-events-none select-none object-contain mix-blend-multiply opacity-[0.9] absolute right-0 top-1/2 z-20"
+                              <div
+                                className="pointer-events-none select-none absolute right-0 top-1/2 z-20"
                                 style={{
                                   width: stampSizePx,
-                                  height: stampSizePx,
                                   transform: `translate(${stampOffsetX}px, calc(-50% + ${stampOffsetY}px)) rotate(${stampRotation}deg)`,
                                 }}
-                              />
+                              >
+                                <div className="relative w-full">
+                                  <img
+                                    src={officeAsset.stampDataUrl}
+                                    alt="Muhuri wa Ofisi"
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-auto block object-contain mix-blend-multiply opacity-[0.92]"
+                                  />
+                                  {handwrittenStampDateUrl && (
+                                    <img
+                                      src={handwrittenStampDateUrl}
+                                      alt={stampDateText}
+                                      className="pointer-events-none select-none mix-blend-multiply absolute"
+                                      style={{
+                                        left: '29.5%',
+                                        bottom: '9.5%',
+                                        height: '12.5%',
+                                        width: 'auto',
+                                        maxWidth: '61%',
+                                        objectFit: 'contain',
+                                        transform: 'rotate(-0.8deg)',
+                                      }}
+                                    />
+                                  )}
+                                </div>
+                              </div>
                             )}
                         </div>
                       </div>

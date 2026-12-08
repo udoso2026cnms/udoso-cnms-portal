@@ -41,6 +41,7 @@ import {
 } from '../lib/accessHelpers';
 import { db, emailToSlug, handleFirestoreError, OperationType } from '../lib/firebase';
 import { seedHistoricalReports2026 } from '../lib/historicalSeeder';
+import { ensureExtractedSignStampsSynced } from '../lib/signatureStampSeeder';
 import {
   compressImageToDataUrl,
   processInkAssetToTransparentPng,
@@ -104,6 +105,7 @@ export const AdminVaultView: React.FC = () => {
   >({});
   const [savingLeaderId, setSavingLeaderId] = useState<string | null>(null);
   const [savingOfficeId, setSavingOfficeId] = useState<string | null>(null);
+  const [syncingExtractedAssets, setSyncingExtractedAssets] = useState(false);
   const [syncingReports, setSyncingReports] = useState(false);
   const [accessRequests, setAccessRequests] = useState<AccessRequest[]>([]);
   const [activeSubTab, setActiveSubTab] = useState<
@@ -512,6 +514,28 @@ export const AdminVaultView: React.FC = () => {
       handleFirestoreError(err, OperationType.WRITE, `officeAssets/${officeId}`);
     } finally {
       setSavingOfficeId(null);
+    }
+  };
+
+  const handleSyncExtractedAssets = async () => {
+    if (!firebaseUser) return;
+    setSyncingExtractedAssets(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await ensureExtractedSignStampsSynced(firebaseUser.uid, { force: true });
+      await refreshAssets();
+      setStatusMessage(
+        `Sahihi ${res.signatureCount} za viongozi na mihuri ${res.stampCount} ya sekretarieti (transparent) vimepakiwa kikamilifu kwenye mfumo.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Imeshindwa kupakia sahihi na mihuri iliyotayarishwa.',
+      );
+    } finally {
+      setSyncingExtractedAssets(false);
     }
   };
 
@@ -1037,6 +1061,15 @@ export const AdminVaultView: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={syncingExtractedAssets}
+                onClick={() => void handleSyncExtractedAssets()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {syncingExtractedAssets ? 'Inapakia...' : 'Pakia Sahihi 8 & Mihuri 6'}
+              </button>
               <span className="text-[11px] font-medium text-slate-500">Rangi ya Wino wa Sahihi:</span>
               <select
                 value={signatureInkStyle}
@@ -1168,7 +1201,16 @@ export const AdminVaultView: React.FC = () => {
                 Ukishapakia picha ya muhuri uliopigwa kwenye karatasi, mfumo huondoa rangi ya karatasi kiotomatiki (transparent) ili uonekane umegongwa halisi kwenye tangazo la soft copy.
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={syncingExtractedAssets}
+                onClick={() => void handleSyncExtractedAssets()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {syncingExtractedAssets ? 'Inapakia...' : 'Pakia / Rejesha Mihuri 6 & Sahihi 8'}
+              </button>
               <span className="text-[11px] font-semibold text-blue-900 whitespace-nowrap">
                 Ukali wa Kuondoa Karatasi:
               </span>

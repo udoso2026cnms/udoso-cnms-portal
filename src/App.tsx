@@ -125,7 +125,7 @@ const MainShell: React.FC = () => {
   const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
     {
       id: 'overview',
-      label: 'Muhtasari wa Ofisi',
+      label: 'Dashibodi ya Ofisi',
       icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
     },
     {

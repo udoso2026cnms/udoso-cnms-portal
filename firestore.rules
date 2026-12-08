@@ -168,6 +168,14 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidExtractedAssetsMeta(data) {
+      return data.keys().hasAll(['version', 'syncedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['version', 'syncedByUid', 'updatedAt'])
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 40
+        && data.syncedByUid is string && data.syncedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
     function isValidReportSettings(data, monthKey) {
       return data.keys().hasAll([
           'monthKey', 'trackingStartDate', 'deadlineIso',
@@ -375,7 +383,8 @@ service cloud.firestore {
           'headerBarColors', 'headerBarHeightPx', 'headerBarWidthPct',
           'signatoryLeaderIds', 'includeStamp', 'includeQr',
           'stampPlacement', 'stampRotation', 'stampSizePx',
-          'signatureRotation', 'stampOffsetX', 'stampOffsetY',
+          'signatureRotation', 'signatureSizePx', 'stampOffsetX', 'stampOffsetY',
+          'stampDateEnabled', 'stampDateText', 'stampDateColor',
           'createdByUid', 'createdByEmail', 'createdByName',
           'allowedEmails', 'createdAt', 'updatedAt'
         ])
@@ -398,8 +407,81 @@ service cloud.firestore {
         && (!('stampRotation' in data) || (data.stampRotation is int && data.stampRotation >= -360 && data.stampRotation <= 360))
         && (!('stampSizePx' in data) || (data.stampSizePx is int && data.stampSizePx >= 60 && data.stampSizePx <= 260))
         && (!('signatureRotation' in data) || (data.signatureRotation is int && data.signatureRotation >= -360 && data.signatureRotation <= 360))
+        && (!('signatureSizePx' in data) || (data.signatureSizePx is int && data.signatureSizePx >= 24 && data.signatureSizePx <= 100))
         && (!('stampOffsetX' in data) || (data.stampOffsetX is int && data.stampOffsetX >= -150 && data.stampOffsetX <= 150))
         && (!('stampOffsetY' in data) || (data.stampOffsetY is int && data.stampOffsetY >= -150 && data.stampOffsetY <= 150))
+        && (!('stampDateEnabled' in data) || data.stampDateEnabled is bool)
+        && (!('stampDateText' in data) || (data.stampDateText is string && data.stampDateText.size() <= 32))
+        && (!('stampDateColor' in data) || data.stampDateColor in ['blue', 'black'])
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 120
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMeetingMinute(data, minuteId) {
+      return data.keys().hasAll([
+          'id', 'officeId', 'officeName', 'meetingDateIso', 'meetingDateLabel',
+          'meetingTime', 'venue', 'chairperson', 'secretaryCoordinator',
+          'participantsSummary', 'title', 'blocks', 'signatoryLeaderIds',
+          'signOffDateText', 'signOffDateColor', 'includeSignOffDateInk',
+          'includeStamp', 'includeQr', 'status',
+          'createdByUid', 'createdByEmail', 'createdByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'officeId', 'officeName', 'meetingDateIso', 'meetingDateLabel',
+          'meetingTime', 'venue', 'chairperson', 'secretaryCoordinator',
+          'participantsSummary', 'title', 'blocks',
+          'bodyFontFamily', 'bodyLineHeight',
+          'headerBarColors', 'headerBarHeightPx', 'headerBarWidthPct',
+          'signatoryLeaderIds', 'signOffDateText', 'signOffDateColor',
+          'includeSignOffDateInk', 'includeStamp', 'includeQr',
+          'stampPlacement', 'stampRotation', 'stampSizePx',
+          'signatureRotation', 'signatureSizePx', 'stampOffsetX', 'stampOffsetY',
+          'stampDateEnabled', 'stampDateText', 'stampDateColor',
+          'footerLine1Override', 'footerLine2Override', 'footerContactOverride',
+          'status', 'createdByUid', 'createdByEmail', 'createdByName',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == minuteId && isValidId(data.id)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.meetingDateIso is string && data.meetingDateIso.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.meetingDateLabel is string && data.meetingDateLabel.size() >= 2 && data.meetingDateLabel.size() <= 60
+        && data.meetingTime is string && data.meetingTime.size() <= 60
+        && data.venue is string && data.venue.size() <= 200
+        && data.chairperson is string && data.chairperson.size() <= 180
+        && data.secretaryCoordinator is string && data.secretaryCoordinator.size() <= 180
+        && data.participantsSummary is string && data.participantsSummary.size() <= 400
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 320
+        && isBoundedMapList(data.blocks, 220)
+        && (!('bodyFontFamily' in data) || (data.bodyFontFamily is string && data.bodyFontFamily.size() >= 2 && data.bodyFontFamily.size() <= 60))
+        && (!('bodyLineHeight' in data) || ((data.bodyLineHeight is int || data.bodyLineHeight is float) && data.bodyLineHeight >= 1 && data.bodyLineHeight <= 3))
+        && (!('headerBarColors' in data) || (isBoundedStringList(data.headerBarColors, 5) && data.headerBarColors.size() == 5))
+        && (!('headerBarHeightPx' in data) || (data.headerBarHeightPx is int && data.headerBarHeightPx >= 1 && data.headerBarHeightPx <= 12))
+        && (!('headerBarWidthPct' in data) || (data.headerBarWidthPct is int && data.headerBarWidthPct >= 40 && data.headerBarWidthPct <= 100))
+        && isBoundedStringList(data.signatoryLeaderIds, 4)
+        && data.signOffDateText is string && data.signOffDateText.size() <= 32
+        && data.signOffDateColor in ['blue', 'black']
+        && data.includeSignOffDateInk is bool
+        && data.includeStamp is bool
+        && data.includeQr is bool
+        && (!('stampPlacement' in data) || data.stampPlacement in ['beside_signature', 'below_name_center', 'right_margin', 'overlap_right', 'beside_right', 'center_above'])
+        && (!('stampRotation' in data) || (data.stampRotation is int && data.stampRotation >= -360 && data.stampRotation <= 360))
+        && (!('stampSizePx' in data) || (data.stampSizePx is int && data.stampSizePx >= 60 && data.stampSizePx <= 260))
+        && (!('signatureRotation' in data) || (data.signatureRotation is int && data.signatureRotation >= -360 && data.signatureRotation <= 360))
+        && (!('signatureSizePx' in data) || (data.signatureSizePx is int && data.signatureSizePx >= 24 && data.signatureSizePx <= 100))
+        && (!('stampOffsetX' in data) || (data.stampOffsetX is int && data.stampOffsetX >= -150 && data.stampOffsetX <= 150))
+        && (!('stampOffsetY' in data) || (data.stampOffsetY is int && data.stampOffsetY >= -150 && data.stampOffsetY <= 150))
+        && (!('stampDateEnabled' in data) || data.stampDateEnabled is bool)
+        && (!('stampDateText' in data) || (data.stampDateText is string && data.stampDateText.size() <= 32))
+        && (!('stampDateColor' in data) || data.stampDateColor in ['blue', 'black'])
+        && (!('footerLine1Override' in data) || (data.footerLine1Override is string && data.footerLine1Override.size() <= 200))
+        && (!('footerLine2Override' in data) || (data.footerLine2Override is string && data.footerLine2Override.size() <= 200))
+        && (!('footerContactOverride' in data) || (data.footerContactOverride is string && data.footerContactOverride.size() <= 200))
+        && data.status in ['draft', 'final']
         && data.createdByUid is string && data.createdByUid.size() <= 128
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
         && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 120
@@ -840,6 +922,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Extracted Signatures & Stamps One-Time Seed Marker
+    match /settings/extractedAssetsMeta {
+      allow get: if isActiveLeader();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidExtractedAssetsMeta(incoming());
+      allow delete: if false;
+    }
+
     // Monthly Report Deadlines & Tracking Start Date (Admin-only write, active leaders read)
     match /reportSettings/{monthKey} {
       allow get, list: if isValidId(monthKey) && isActiveLeader();
@@ -1120,6 +1210,46 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // Official Meeting Minutes (strictly per office/secretariat)
+    match /meetingMinutes/{minuteId} {
+      allow get: if isValidId(minuteId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(minuteId)
+        && isActiveLeader()
+        && isValidMeetingMinute(incoming(), minuteId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().officeId == getAccount().officeId);
+      allow update: if isValidId(minuteId)
+        && isActiveLeader()
+        && isValidMeetingMinute(incoming(), minuteId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && (
+          isAdmin()
+          || (
+            existing().officeId == getAccount().officeId
+            && incoming().officeId == existing().officeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'meetingDateIso', 'meetingDateLabel', 'meetingTime', 'venue',
+              'chairperson', 'secretaryCoordinator', 'participantsSummary',
+              'title', 'blocks', 'bodyFontFamily', 'bodyLineHeight',
+              'headerBarColors', 'headerBarHeightPx', 'headerBarWidthPct',
+              'signatoryLeaderIds', 'signOffDateText', 'signOffDateColor',
+              'includeSignOffDateInk', 'includeStamp', 'includeQr',
+              'stampPlacement', 'stampRotation', 'stampSizePx',
+              'signatureRotation', 'signatureSizePx', 'stampOffsetX', 'stampOffsetY',
+              'stampDateEnabled', 'stampDateText', 'stampDateColor',
+              'footerLine1Override', 'footerLine2Override', 'footerContactOverride',
+              'status', 'allowedEmails', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(minuteId) && isAdmin();
     }
 
     // Daily Activity Logs (Secretariat & Office scoped; locked after submission or deadline)
