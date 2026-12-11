@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertOctagon,
+  BellRing,
   CheckCircle2,
   Copy,
   Download,
@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Trash2,
   Users,
+  AlertOctagon,
 } from 'lucide-react';
 import {
   collection,
@@ -32,6 +33,13 @@ import { useAuth } from '../contexts/AuthContext';
 import { computeAllowedEmails } from '../lib/accessHelpers';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { compressImageToDataUrl, readPdfAsDataUrl } from '../lib/imageUtils';
+import { resolvePublicPortalBaseUrl } from '../lib/portalUrl';
+import {
+  buildDirectiveWhatsAppText,
+  buildLeadersDirectiveAlertText,
+  copyTextWithFallback,
+  normalizeGroupUrl,
+} from '../lib/whatsappDispatch';
 import type {
   DirectiveAnnouncement,
   DirectiveScope,
@@ -39,6 +47,7 @@ import type {
   WhatsAppGroupsConfig,
 } from '../types/udoso';
 import { AdminPasswordModal } from './AdminPasswordModal';
+import { LeadersGroupDispatchPanel } from './LeadersGroupDispatchPanel';
 
 type YearGroupKey = 'year1' | 'year2' | 'year3';
 
@@ -62,6 +71,7 @@ export const DirectivesWhatsAppView: React.FC = () => {
   const {
     firebaseUser,
     userAccount,
+    branding,
     offices,
     leaders,
     emailBindings,
@@ -99,9 +109,15 @@ export const DirectivesWhatsAppView: React.FC = () => {
   const [externalSharerName, setExternalSharerName] = useState('');
   const [externalSharedTime, setExternalSharedTime] = useState('');
   const [processingShare, setProcessingShare] = useState(false);
-  const [readyToOpenLinks, setReadyToOpenLinks] = useState<
-    Array<{ id: string; label: string; url: string; message: string }>
-  >([]);
+  const [activeDispatch, setActiveDispatch] = useState<{
+    heading: string;
+    subheading: string;
+    message: string;
+    targetGroups: Array<{ id: string; label: string; url?: string }>;
+    attachmentDataUrl?: string;
+    attachmentName?: string;
+    attachmentMime?: string;
+  } | null>(null);
   const [pendingDeleteDirective, setPendingDeleteDirective] =
     useState<DirectiveAnnouncement | null>(null);
 
@@ -160,21 +176,21 @@ export const DirectivesWhatsAppView: React.FC = () => {
         yearKey: 'year1',
         label: waGroupsConfig?.year1Name || CR_GROUPS[0].label,
         shortLabel: 'Mwaka wa 1',
-        url: waGroupsConfig?.year1Url || '',
+        url: normalizeGroupUrl(waGroupsConfig?.year1Url) || '',
       },
       {
         id: 'year2',
         yearKey: 'year2',
         label: waGroupsConfig?.year2Name || CR_GROUPS[1].label,
         shortLabel: 'Mwaka wa 2',
-        url: waGroupsConfig?.year2Url || '',
+        url: normalizeGroupUrl(waGroupsConfig?.year2Url) || '',
       },
       {
         id: 'year3',
         yearKey: 'year3',
         label: waGroupsConfig?.year3Name || CR_GROUPS[2].label,
         shortLabel: 'Mwaka wa 3',
-        url: waGroupsConfig?.year3Url || '',
+        url: normalizeGroupUrl(waGroupsConfig?.year3Url) || '',
       },
     ];
     for (const extra of waGroupsConfig?.extraGroups || []) {
@@ -183,12 +199,27 @@ export const DirectivesWhatsAppView: React.FC = () => {
           id: extra.id,
           label: extra.label,
           shortLabel: extra.label,
-          url: extra.url || '',
+          url: normalizeGroupUrl(extra.url) || '',
         });
       }
     }
     return base;
   }, [waGroupsConfig]);
+
+  const leadersGroupInfo = useMemo(
+    () => ({
+      id: 'leaders_group',
+      label: waGroupsConfig?.leadersGroupName || 'Group la Viongozi Wote',
+      shortLabel: waGroupsConfig?.leadersGroupName || 'Group la Viongozi Wote',
+      url: normalizeGroupUrl(waGroupsConfig?.leadersGroupUrl) || '',
+    }),
+    [waGroupsConfig],
+  );
+
+  const portalUrl = useMemo(
+    () => resolvePublicPortalBaseUrl(branding.publicPortalUrl),
+    [branding.publicPortalUrl],
+  );
 
   const visibleDirectives = useMemo(() => {
     return directives.filter((d) => {
@@ -292,6 +323,51 @@ export const DirectivesWhatsAppView: React.FC = () => {
 
     try {
       await setDoc(doc(db, 'directives', id), payload);
+      const targetOfficeLabel =
+        scope === 'all'
+          ? 'Viongozi Wote 13'
+          : scope === 'office'
+            ? offices.find((o) => o.id === resolvedOfficeId)?.shortName || resolvedOfficeId
+            : leaders.find((l) => l.id === resolvedLeaderId)?.fullName || 'Kiongozi Husika';
+
+      const createdItem: DirectiveAnnouncement = {
+        id,
+        title: title.trim(),
+        summary: summary.trim(),
+        scope,
+        targetOfficeId: resolvedOfficeId,
+        targetLeaderId: resolvedLeaderId,
+        sourceType,
+        attachmentName,
+        attachmentMime,
+        attachmentDataUrl,
+        createdByUid: firebaseUser.uid,
+        createdByEmail: userAccount.emailLower,
+        createdByName: userAccount.fullName,
+        createdByOfficeId: effectiveOfficeId,
+        allowedEmails,
+        waYear1Shared: false,
+        waYear2Shared: false,
+        waYear3Shared: false,
+      };
+
+      const alertMsg = buildLeadersDirectiveAlertText({
+        directive: createdItem,
+        targetOfficeLabel,
+        portalUrl,
+      });
+
+      setActiveDispatch({
+        heading: 'Tangazo Limechapishwa! Arifu Group la Viongozi Sasa',
+        subheading:
+          'Tuma taarifa hii fupi (yenye maelezo ya msingi na kiambatanisho kama kipo) kwenye Group la Viongozi Wote au WhatsApp moja kwa moja:',
+        message: alertMsg,
+        targetGroups: leadersGroupInfo.url ? [leadersGroupInfo] : [],
+        attachmentDataUrl: attachmentDataUrl || undefined,
+        attachmentName: attachmentName || undefined,
+        attachmentMime: attachmentMime || undefined,
+      });
+
       setTitle('');
       setSummary('');
       setAttachmentName('');
@@ -299,7 +375,9 @@ export const DirectivesWhatsAppView: React.FC = () => {
       setAttachmentDataUrl('');
       setSourceType('text_notice');
       setShowComposer(false);
-      setStatusMsg('Taarifa/Tangazo limechapishwa kikamilifu.');
+      setStatusMsg(
+        'Taarifa/Tangazo limechapishwa kikamilifu. Tumia kituo hapo chini kutuma taarifa kwenye Group la Viongozi au CRs.',
+      );
     } catch (err) {
       console.error('Failed creating directive:', err);
       setErrorMsg(
@@ -310,6 +388,33 @@ export const DirectivesWhatsAppView: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const openLeadersAlertForDirective = (item: DirectiveAnnouncement) => {
+    const targetOfficeLabel =
+      item.scope === 'all'
+        ? 'Viongozi Wote 13'
+        : item.scope === 'office'
+          ? offices.find((o) => o.id === item.targetOfficeId)?.shortName || item.targetOfficeId
+          : leaders.find((l) => l.id === item.targetLeaderId)?.fullName || 'Kiongozi Husika';
+
+    const alertMsg = buildLeadersDirectiveAlertText({
+      directive: item,
+      targetOfficeLabel,
+      portalUrl,
+    });
+
+    setActiveDispatch({
+      heading: `Arifu ${leadersGroupInfo.label} · ${item.title}`,
+      subheading:
+        'Taarifa fupi yenye kichwa, walengwa, muhtasari na link ya portal imeandaliwa kwa viongozi wote.',
+      message: alertMsg,
+      targetGroups: leadersGroupInfo.url ? [leadersGroupInfo] : [],
+      attachmentDataUrl: item.attachmentDataUrl || undefined,
+      attachmentName: item.attachmentName || undefined,
+      attachmentMime: item.attachmentMime || undefined,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const getGroupState = (d: DirectiveAnnouncement, key: YearGroupKey) => {
@@ -379,17 +484,6 @@ export const DirectivesWhatsAppView: React.FC = () => {
     );
   };
 
-  const buildDirectiveWhatsAppText = (
-    directive: DirectiveAnnouncement,
-    groupLabels: string[],
-  ) => {
-    const summaryText = directive.summary ? `\n\n${directive.summary}` : '';
-    const attachNote = directive.attachmentName
-      ? `\n\n📎 Kiambatanisho: ${directive.attachmentName}`
-      : '';
-    return `*UDOSO-CNMS · ${directive.title}*${summaryText}${attachNote}\n\n_(Limetumwa kwenda: ${groupLabels.join(', ')})_`;
-  };
-
   const applyGroupsPatch = (
     directive: DirectiveAnnouncement,
     groupIds: string[],
@@ -443,6 +537,12 @@ export const DirectivesWhatsAppView: React.FC = () => {
     const validTargetIds = selectedGroupIds.filter((gid) => !isGroupShared(directive, gid));
     if (validTargetIds.length === 0) return;
 
+    // IMPORTANT: Copy text synchronously inside the click gesture BEFORE any async Firestore calls
+    const targetGroups = integratedGroups.filter((g) => validTargetIds.includes(g.id));
+    const groupLabels = targetGroups.map((g) => g.label);
+    const whatsappMessage = buildDirectiveWhatsAppText(directive, groupLabels);
+    copyTextWithFallback(whatsappMessage);
+
     setProcessingShare(true);
     const nowLabel = formatNowSw();
     const updatePatch = applyGroupsPatch(
@@ -456,31 +556,33 @@ export const DirectivesWhatsAppView: React.FC = () => {
     try {
       await updateDoc(doc(db, 'directives', directive.id), updatePatch);
 
-      const targetGroups = integratedGroups.filter((g) => validTargetIds.includes(g.id));
-      const groupLabels = targetGroups.map((g) => g.label);
-      const whatsappMessage = buildDirectiveWhatsAppText(directive, groupLabels);
-      await navigator.clipboard?.writeText(whatsappMessage).catch(() => {});
-
-      const launchItems = targetGroups.map((g) => ({
-        id: g.id,
-        label: g.label,
-        url: g.url ? g.url : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`,
+      setActiveDispatch({
+        heading: `Kituo cha Kutuma Tangazo (${groupLabels.join(', ')})`,
+        subheading: directive.attachmentDataUrl
+          ? 'Tangazo lina kiambatanisho (Picha/PDF)! Tumia "Tuma Picha/PDF + Ujumbe (Share)" kwenye simu, au "Nakili Picha" + "Tuma Ujumbe Tayari".'
+          : 'Ujumbe umenakiliwa tayari! Bofya "Tuma Ujumbe Tayari (WhatsApp)" kufungua WhatsApp ikiwa na ujumbe, au "Nakili & Fungua Group" kuubandika ndani ya group.',
         message: whatsappMessage,
-      }));
-      setReadyToOpenLinks(launchItems);
+        targetGroups: targetGroups.map((g) => ({
+          id: g.id,
+          label: g.shortLabel,
+          url: g.url,
+        })),
+        attachmentDataUrl: directive.attachmentDataUrl || undefined,
+        attachmentName: directive.attachmentName || undefined,
+        attachmentMime: directive.attachmentMime || undefined,
+      });
 
       setStatusMsg(
-        `Imethibitishwa kwa ${groupLabels.join(', ')}. Ujumbe umenakiliwa (copied) — ${
-          targetGroups[0]?.url
-            ? 'group husika limefunguliwa, bandika (Paste) na tuma!'
-            : 'fungua WhatsApp na bandika ujumbe.'
-        }`,
+        `Imethibitishwa kwa ${groupLabels.join(', ')}. Tumia Kituo cha Kutuma hapo juu kukamilisha kutuma ujumbe${
+          directive.attachmentDataUrl ? ' na faili' : ''
+        } kwenye WhatsApp.`,
       );
       setShareModal(null);
 
-      // Open the first selected target group URL directly without popup blocking
-      if (launchItems.length === 1) {
-        triggerExternalUrl(launchItems[0].url);
+      // If single group has no file attachment and has a saved invite URL, still open only if user prefers;
+      // keeping dispatch bar visible guarantees user can also send pre-filled text via api.whatsapp.com/send.
+      if (targetGroups.length === 1 && targetGroups[0].url && !directive.attachmentDataUrl) {
+        triggerExternalUrl(targetGroups[0].url);
       }
     } catch (err) {
       console.error('Failed confirming system share:', err);
@@ -594,25 +696,31 @@ export const DirectivesWhatsAppView: React.FC = () => {
           <div className="flex items-center gap-2">
             <Link2 className="w-4 h-4 text-emerald-700" />
             <h2 className="text-xs font-bold text-slate-900">
-              Magroup ya WhatsApp Yaliyounganishwa (CRs Mwaka 1, 2, 3{integratedGroups.length > 3 ? ` & ${integratedGroups.length - 3} Mengine` : ''})
+              Magroup ya WhatsApp Yaliyounganishwa (Viongozi Wote &amp; CRs Mwaka 1–3{integratedGroups.length > 3 ? ` + ${integratedGroups.length - 3}` : ''})
             </h2>
           </div>
-          {!waGroupsConfig?.year1Url && !waGroupsConfig?.year2Url && !waGroupsConfig?.year3Url && (
+          {!leadersGroupInfo.url && !waGroupsConfig?.year1Url && !waGroupsConfig?.year2Url && !waGroupsConfig?.year3Url && (
             <span className="text-[11px] text-amber-800">
               {isAdmin
-                ? 'Admin: Fungua Admin & Nembo Kuu -> Magroup ya WhatsApp uweke link rasmi za magroup.'
+                ? 'Admin: Fungua Admin & Nembo Kuu -> Magroup ya WhatsApp uweke link za Group la Viongozi na CRs.'
                 : 'Admin hajaweka link za magroup bado — unaweza kutuma kupitia WhatsApp ya kawaida.'}
             </span>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-          {integratedGroups.map((grp) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {[leadersGroupInfo, ...integratedGroups].map((grp) => (
             <div
               key={grp.id}
-              className="border border-slate-200 rounded-lg px-3 py-2 bg-slate-50/70 flex items-center justify-between gap-2"
+              className={`border rounded-lg px-3 py-2 flex items-center justify-between gap-2 ${
+                grp.id === 'leaders_group'
+                  ? 'border-emerald-300 bg-emerald-50/70'
+                  : 'border-slate-200 bg-slate-50/70'
+              }`}
             >
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 truncate">{grp.shortLabel}</p>
+                <p className="text-xs font-semibold text-slate-900 truncate">
+                  {grp.shortLabel}
+                </p>
                 <p className="text-[10px] text-slate-500 truncate">
                   {grp.url ? 'Link Imeunganishwa' : 'Link haijawekwa'}
                 </p>
@@ -622,7 +730,7 @@ export const DirectivesWhatsAppView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(grp.url);
+                      copyTextWithFallback(grp.url);
                       setStatusMsg(`Link ya ${grp.shortLabel} imenakiliwa.`);
                     }}
                     title="Nakili link ya group"
@@ -648,36 +756,19 @@ export const DirectivesWhatsAppView: React.FC = () => {
         </div>
       </div>
 
-      {/* Multi-Group Ready-to-Open Bar after Confirming Multiple Groups */}
-      {readyToOpenLinks.length > 0 && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-bold text-emerald-950">
-              Ujumbe umenakiliwa! Bofya kufungua group husika na ubandike (Paste) ujumbe moja kwa moja:
-            </p>
-            <button
-              type="button"
-              onClick={() => setReadyToOpenLinks([])}
-              className="text-[11px] font-semibold text-emerald-800 hover:underline"
-            >
-              Funga
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {readyToOpenLinks.map((lnk) => (
-              <a
-                key={lnk.id}
-                href={lnk.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Fungua {lnk.label}
-              </a>
-            ))}
-          </div>
-        </div>
+      {/* Upgraded WhatsApp & Leaders Dispatch Panel (supports pre-filled text, Web Share images/PDFs, clipboard PNG, and group links) */}
+      {activeDispatch && (
+        <LeadersGroupDispatchPanel
+          heading={activeDispatch.heading}
+          subheading={activeDispatch.subheading}
+          defaultMessage={activeDispatch.message}
+          targetGroups={activeDispatch.targetGroups}
+          attachmentDataUrl={activeDispatch.attachmentDataUrl}
+          attachmentName={activeDispatch.attachmentName}
+          attachmentMime={activeDispatch.attachmentMime}
+          onClose={() => setActiveDispatch(null)}
+          onAfterAction={(msg) => setStatusMsg(msg)}
+        />
       )}
 
       {statusMsg && (
@@ -878,7 +969,9 @@ export const DirectivesWhatsAppView: React.FC = () => {
                 {item.attachmentDataUrl && (
                   <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      {item.sourceType === 'uploaded_image' ? (
+                      {item.sourceType === 'uploaded_image' ||
+                      item.attachmentMime?.startsWith('image/') ||
+                      item.attachmentDataUrl.startsWith('data:image/') ? (
                         <img
                           src={item.attachmentDataUrl}
                           alt={item.attachmentName || item.title}
@@ -920,10 +1013,16 @@ export const DirectivesWhatsAppView: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => openLeadersAlertForDirective(item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg"
+                      >
+                        <BellRing className="w-3 h-3" />
+                        Arifu Group la Viongozi
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
-                          void navigator.clipboard?.writeText(
-                            `*${item.title}*\n\n${item.summary}`,
-                          );
+                          copyTextWithFallback(buildDirectiveWhatsAppText(item));
                           setStatusMsg('Maandishi ya tangazo yamenakiliwa.');
                         }}
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"

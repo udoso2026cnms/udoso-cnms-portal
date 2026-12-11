@@ -108,9 +108,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [officeAccessEmails, setOfficeAccessEmails] = useState<string[]>([]);
   const [previewOfficeId, setPreviewOfficeId] = useState<OfficeId | null>(null);
   const [assetSyncTick, setAssetSyncTick] = useState(0);
+  const seedInFlightRef = useRef<Promise<void> | null>(null);
+  const assetsLoadInFlightRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
-    void testConnection();
+    const timer = window.setTimeout(() => {
+      void testConnection();
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Guard against known Firebase Auth v13 PopupOperation.onAuthEvent race ("Pending promise was never set")
@@ -196,7 +201,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (existingAccountSnap && existingAccountSnap.exists()) {
         const acc = existingAccountSnap.data() as UserAccount;
         setUserAccount(acc);
-        await ensureInitialSeed(uid, emailLower);
+        // Run background seed maintenance without blocking initial dashboard render
+        void ensureInitialSeed(uid, emailLower);
         return;
       }
 
@@ -218,7 +224,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `userAccounts/${uid}`);
       }
-      await ensureInitialSeed(uid, emailLower);
+      await ensureInitialSeed(uid, emailLower, true);
       setUserAccount({
         ...(adminAcc as unknown as UserAccount),
       });
@@ -264,7 +270,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ) {
       setUserAccount(existingAcc);
       if (existingAcc.role === 'admin') {
-        await ensureInitialSeed(uid, emailLower);
+        void ensureInitialSeed(uid, emailLower);
       }
       return;
     }
@@ -289,122 +295,152 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setUserAccount({ ...(syncedAcc as unknown as UserAccount) });
     if (binding.role === 'admin') {
-      await ensureInitialSeed(uid, emailLower);
+      void ensureInitialSeed(uid, emailLower);
     }
   };
 
-  const ensureInitialSeed = async (adminUid: string, adminEmail: string): Promise<void> => {
-    try {
-      const brandingRef = doc(db, 'settings', 'branding');
-      const brandingSnap = await getDoc(brandingRef);
-      if (!brandingSnap.exists()) {
-        await setDoc(brandingRef, {
-          ...DEFAULT_BRANDING,
-          updatedByUid: adminUid,
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      const officesSnap = await getDocs(
-        query(collection(db, 'offices'), where('order', '>=', 1)),
-      );
-      if (officesSnap.empty) {
-        const batch = writeBatch(db);
-        for (const office of INITIAL_OFFICES) {
-          batch.set(doc(db, 'offices', office.id), {
-            ...office,
-            updatedAt: serverTimestamp(),
-          });
+  const ensureInitialSeed = async (
+    adminUid: string,
+    adminEmail: string,
+    forceRun = false,
+  ): Promise<void> => {
+    const sessionKey = `udoso_seed_verified_v2_${adminUid}`;
+    if (!forceRun) {
+      try {
+        if (sessionStorage.getItem(sessionKey) === '1') {
+          return;
         }
-        await batch.commit();
-      } else {
-        await migrateOfficeNamesToCnms();
+      } catch {
+        // ignore storage errors
       }
+    }
+    if (seedInFlightRef.current) {
+      return seedInFlightRef.current;
+    }
 
-      const leadersSnap = await getDocs(
-        query(collection(db, 'leaders'), where('active', '==', true)),
-      );
-      if (leadersSnap.empty) {
-        const batch = writeBatch(db);
-        for (const item of INITIAL_LEADERS) {
-          const { defaultEmail, defaultPhone, ...pub } = item;
-          batch.set(doc(db, 'leaders', item.id), {
-            ...pub,
-            updatedAt: serverTimestamp(),
-          });
-          batch.set(doc(db, 'leaders', item.id, 'private', 'contact'), {
-            email: defaultEmail,
-            phone: defaultPhone,
-            boundUid: item.id === 'michael_jibulika' ? adminUid : '',
-            updatedAt: serverTimestamp(),
-          });
-          if (defaultEmail) {
-            const slug = emailToSlug(defaultEmail);
-            batch.set(doc(db, 'emailDirectory', slug), {
-              emailLower: defaultEmail.toLowerCase(),
-              leaderId: item.id,
-              officeId: item.officeId,
-              role: item.isAdminRole ? 'admin' : 'leader',
-              fullName: item.fullName,
-              title: item.title,
-              active: true,
+    const run = (async () => {
+      try {
+        const [brandingSnap, officesSnap, leadersSnap] = await Promise.all([
+          getDoc(doc(db, 'settings', 'branding')),
+          getDocs(query(collection(db, 'offices'), where('order', '>=', 1))),
+          getDocs(query(collection(db, 'leaders'), where('active', '==', true))),
+        ]);
+
+        const tasks: Promise<unknown>[] = [];
+
+        if (!brandingSnap.exists()) {
+          tasks.push(
+            setDoc(doc(db, 'settings', 'branding'), {
+              ...DEFAULT_BRANDING,
+              updatedByUid: adminUid,
+              updatedAt: serverTimestamp(),
+            }),
+          );
+        }
+
+        if (officesSnap.empty) {
+          const batch = writeBatch(db);
+          for (const office of INITIAL_OFFICES) {
+            batch.set(doc(db, 'offices', office.id), {
+              ...office,
               updatedAt: serverTimestamp(),
             });
           }
+          tasks.push(batch.commit());
+        } else {
+          tasks.push(migrateOfficeNamesToCnms());
         }
-        await batch.commit();
-      } else {
-        const adminLeader = INITIAL_LEADERS.find((l) => l.id === 'michael_jibulika');
-        if (adminLeader) {
-          const contactRef = doc(db, 'leaders', 'michael_jibulika', 'private', 'contact');
-          const contactSnap = await getDoc(contactRef);
-          const existingEmail = contactSnap.exists()
-            ? String(contactSnap.data().email || '').trim().toLowerCase()
-            : '';
-          if (!contactSnap.exists() || existingEmail !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
-            await setDoc(contactRef, {
-              email: BOOTSTRAP_ADMIN_EMAIL.toLowerCase(),
-              phone: contactSnap.exists()
-                ? String(contactSnap.data().phone || adminLeader.defaultPhone)
-                : adminLeader.defaultPhone,
-              boundUid: adminUid,
+
+        if (leadersSnap.empty) {
+          const batch = writeBatch(db);
+          for (const item of INITIAL_LEADERS) {
+            const { defaultEmail, defaultPhone, ...pub } = item;
+            batch.set(doc(db, 'leaders', item.id), {
+              ...pub,
               updatedAt: serverTimestamp(),
             });
-          }
-          const newAdminSlug = emailToSlug(BOOTSTRAP_ADMIN_EMAIL);
-          const newBindingRef = doc(db, 'emailDirectory', newAdminSlug);
-          const newBindingSnap = await getDoc(newBindingRef);
-          if (!newBindingSnap.exists()) {
-            await setDoc(newBindingRef, {
-              emailLower: BOOTSTRAP_ADMIN_EMAIL.toLowerCase(),
-              leaderId: adminLeader.id,
-              officeId: adminLeader.officeId,
-              role: 'admin',
-              fullName: adminLeader.fullName,
-              title: adminLeader.title,
-              active: true,
+            batch.set(doc(db, 'leaders', item.id, 'private', 'contact'), {
+              email: defaultEmail,
+              phone: defaultPhone,
+              boundUid: item.id === 'michael_jibulika' ? adminUid : '',
               updatedAt: serverTimestamp(),
             });
+            if (defaultEmail) {
+              const slug = emailToSlug(defaultEmail);
+              batch.set(doc(db, 'emailDirectory', slug), {
+                emailLower: defaultEmail.toLowerCase(),
+                leaderId: item.id,
+                officeId: item.officeId,
+                role: item.isAdminRole ? 'admin' : 'leader',
+                fullName: item.fullName,
+                title: item.title,
+                active: true,
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
-          if (existingEmail && existingEmail !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
-            await deleteDoc(doc(db, 'emailDirectory', emailToSlug(existingEmail))).catch(() => {});
+          tasks.push(batch.commit());
+        } else {
+          const adminLeader = INITIAL_LEADERS.find((l) => l.id === 'michael_jibulika');
+          if (adminLeader) {
+            tasks.push(
+              (async () => {
+                const contactRef = doc(db, 'leaders', 'michael_jibulika', 'private', 'contact');
+                const contactSnap = await getDoc(contactRef);
+                const existingEmail = contactSnap.exists()
+                  ? String(contactSnap.data().email || '').trim().toLowerCase()
+                  : '';
+                if (!contactSnap.exists() || existingEmail !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+                  await setDoc(contactRef, {
+                    email: BOOTSTRAP_ADMIN_EMAIL.toLowerCase(),
+                    phone: contactSnap.exists()
+                      ? String(contactSnap.data().phone || adminLeader.defaultPhone)
+                      : adminLeader.defaultPhone,
+                    boundUid: adminUid,
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+                const newAdminSlug = emailToSlug(BOOTSTRAP_ADMIN_EMAIL);
+                const newBindingRef = doc(db, 'emailDirectory', newAdminSlug);
+                const newBindingSnap = await getDoc(newBindingRef);
+                if (!newBindingSnap.exists()) {
+                  await setDoc(newBindingRef, {
+                    emailLower: BOOTSTRAP_ADMIN_EMAIL.toLowerCase(),
+                    leaderId: adminLeader.id,
+                    officeId: adminLeader.officeId,
+                    role: 'admin',
+                    fullName: adminLeader.fullName,
+                    title: adminLeader.title,
+                    active: true,
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+                if (existingEmail && existingEmail !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+                  await deleteDoc(doc(db, 'emailDirectory', emailToSlug(existingEmail))).catch(() => {});
+                }
+              })(),
+            );
           }
         }
-      }
 
-      await ensureGavanaQrAsset(adminUid);
-      await ensureExtractedSignStampsSynced(adminUid);
-      await seedHistoricalReports2026({ adminUid, adminEmail });
+        await Promise.all([
+          ...tasks,
+          ensureGavanaQrAsset(adminUid),
+          ensureExtractedSignStampsSynced(adminUid),
+          seedHistoricalReports2026({ adminUid, adminEmail }),
+        ]);
 
-      // Ensure scoped officeAccess/{officeId} exists for all 8 offices so co-leaders share office docs cleanly
-      const allBindingsSnap = await getDocs(collection(db, 'emailDirectory')).catch(() => null);
-      const allBindings = allBindingsSnap
-        ? allBindingsSnap.docs.map((d) => d.data() as EmailBinding)
-        : [];
+        // Ensure scoped officeAccess/{officeId} exists for all 8 offices
+        const [allBindingsSnap, existingOfficeAccessSnap] = await Promise.all([
+          getDocs(collection(db, 'emailDirectory')).catch(() => null),
+          getDocs(collection(db, 'officeAccess')).catch(() => null),
+        ]);
 
-      if (allBindingsSnap) {
-        const existingOfficeAccessSnap = await getDocs(collection(db, 'officeAccess')).catch(() => null);
-        if (!existingOfficeAccessSnap || existingOfficeAccessSnap.size < INITIAL_OFFICES.length) {
+        if (
+          allBindingsSnap &&
+          (!existingOfficeAccessSnap || existingOfficeAccessSnap.size < INITIAL_OFFICES.length)
+        ) {
+          const allBindings = allBindingsSnap.docs.map((d) => d.data() as EmailBinding);
           const batch = writeBatch(db);
           for (const office of INITIAL_OFFICES) {
             const set = new Set<string>([BOOTSTRAP_ADMIN_EMAIL.toLowerCase(), adminEmail]);
@@ -422,11 +458,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           await batch.commit();
         }
+
+        try {
+          sessionStorage.setItem(sessionKey, '1');
+        } catch {
+          // ignore
+        }
+        setAssetSyncTick((t) => t + 1);
+      } catch (err) {
+        console.warn('Background seed notice:', err);
+      } finally {
+        seedInFlightRef.current = null;
       }
-      setAssetSyncTick((t) => t + 1);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'initial_seed');
-    }
+    })();
+
+    seedInFlightRef.current = run;
+    return run;
   };
 
   // Subscribe to governance directories & branding once userAccount is active
@@ -511,31 +558,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loadAllAssetsOnce = async (): Promise<void> => {
     if (!firebaseUser || !userAccount?.active) return;
-    try {
-      const [officeSnaps, leaderSnaps] = await Promise.all([
-        Promise.all(offices.map((o) => getDoc(doc(db, 'officeAssets', o.id)).catch(() => null))),
-        Promise.all(leaders.map((l) => getDoc(doc(db, 'leaderAssets', l.id)).catch(() => null))),
-      ]);
-      const nextOffice: Record<string, OfficeAsset> = {};
-      officeSnaps.forEach((snap) => {
-        if (snap && snap.exists()) {
-          const data = snap.data() as OfficeAsset;
-          nextOffice[data.officeId] = data;
-        }
-      });
-      setOfficeAssets(nextOffice);
-
-      const nextLeader: Record<string, LeaderSignatureAsset> = {};
-      leaderSnaps.forEach((snap) => {
-        if (snap && snap.exists()) {
-          const data = snap.data() as LeaderSignatureAsset;
-          nextLeader[data.leaderId] = data;
-        }
-      });
-      setLeaderSignatures(nextLeader);
-    } catch (err) {
-      console.warn('Asset preload warning:', err);
+    if (assetsLoadInFlightRef.current) {
+      return assetsLoadInFlightRef.current;
     }
+    const task = (async () => {
+      try {
+        const [officeSnaps, leaderSnaps] = await Promise.all([
+          Promise.all(offices.map((o) => getDoc(doc(db, 'officeAssets', o.id)).catch(() => null))),
+          Promise.all(leaders.map((l) => getDoc(doc(db, 'leaderAssets', l.id)).catch(() => null))),
+        ]);
+        const nextOffice: Record<string, OfficeAsset> = {};
+        officeSnaps.forEach((snap) => {
+          if (snap && snap.exists()) {
+            const data = snap.data() as OfficeAsset;
+            nextOffice[data.officeId] = data;
+          }
+        });
+        setOfficeAssets(nextOffice);
+
+        const nextLeader: Record<string, LeaderSignatureAsset> = {};
+        leaderSnaps.forEach((snap) => {
+          if (snap && snap.exists()) {
+            const data = snap.data() as LeaderSignatureAsset;
+            nextLeader[data.leaderId] = data;
+          }
+        });
+        setLeaderSignatures(nextLeader);
+      } catch (err) {
+        console.warn('Asset preload warning:', err);
+      } finally {
+        assetsLoadInFlightRef.current = null;
+      }
+    })();
+    assetsLoadInFlightRef.current = task;
+    return task;
   };
 
   // Load cached assets once + keep live listeners ONLY for active office & current user

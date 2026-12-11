@@ -700,6 +700,28 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
         });
         const plainSummary = blocksToPlainText(blocks);
 
+        let capturedPosterUrl = '';
+        const firstPageEl = pageRefs.current[0];
+        if (firstPageEl) {
+          try {
+            capturedPosterUrl = await captureElementToCompressedJpeg(firstPageEl, {
+              pixelRatio: 1.55,
+              quality: 0.78,
+            });
+            if (capturedPosterUrl.length > 680_000) {
+              capturedPosterUrl = await captureElementToCompressedJpeg(firstPageEl, {
+                pixelRatio: 1.2,
+                quality: 0.65,
+              });
+            }
+            if (capturedPosterUrl.length > 700_000) {
+              capturedPosterUrl = '';
+            }
+          } catch {
+            capturedPosterUrl = '';
+          }
+        }
+
         await setDoc(doc(db, 'directives', dirId), {
           id: dirId,
           title: `${currentOffice.shortName}: ${title.trim()}`,
@@ -708,6 +730,16 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
           targetOfficeId: 'all',
           targetLeaderId: '',
           sourceType: 'official_studio',
+          ...(capturedPosterUrl
+            ? {
+                attachmentName: `${title
+                  .trim()
+                  .replace(/[^a-zA-Z0-9_\-]+/g, '_')
+                  .slice(0, 60)}_UDOSO.jpg`,
+                attachmentMime: 'image/jpeg',
+                attachmentDataUrl: capturedPosterUrl,
+              }
+            : {}),
           studioAnnouncementId: id,
           createdByUid: firebaseUser.uid,
           createdByEmail: userAccount.emailLower,
@@ -721,7 +753,9 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
           updatedAt: serverTimestamp(),
         });
         setFeedback(
-          'Tangazo limehifadhiwa na kutumwa kwenye orodha ya Matangazo ya Viongozi (tayari kwa WhatsApp CRs).',
+          capturedPosterUrl
+            ? 'Tangazo rasmi (pamoja na picha ya barua) limehifadhiwa na kutumwa kwenye Matangazo & CRs tayari kwa Group la Viongozi na CRs.'
+            : 'Tangazo limehifadhiwa na kutumwa kwenye orodha ya Matangazo ya Viongozi (tayari kwa WhatsApp CRs).',
         );
       } else {
         setFeedback('Tangazo rasmi limehifadhiwa kwenye mfumo.');

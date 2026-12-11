@@ -137,4 +137,17 @@ export const DIRTY_DOZEN_CASES = [
     payloadOfficeId: 'fedha_mikopo',
     expected: 'PERMISSION_DENIED',
   },
+  {
+    name: '21. Non-Admin Overwrite on settings/whatsappGroups (Leaders Group URL)',
+    collection: 'settings/whatsappGroups',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '22. Post-Daily-Cutoff Activity Log Creation by non-admin (after 24th 12:00 PM)',
+    collection: 'activityLogs/log_after_record_cutoff',
+    operation: 'create',
+    recordDeadlineExpired: true,
+    expected: 'PERMISSION_DENIED',
+  },
 ];

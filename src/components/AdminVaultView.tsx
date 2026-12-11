@@ -52,6 +52,7 @@ import {
   DEFAULT_PUBLIC_PORTAL_URL,
   normalizePortalBaseUrl,
 } from '../lib/portalUrl';
+import { normalizeGroupUrl } from '../lib/whatsappDispatch';
 import type {
   AccessRequest,
   LeaderPrivateContact,
@@ -117,6 +118,10 @@ export const AdminVaultView: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // WhatsApp Group Links config state
+  const [waLeadersGroupName, setWaLeadersGroupName] = useState(
+    'Group la Viongozi Wote (UDOSO-CNMS)',
+  );
+  const [waLeadersGroupUrl, setWaLeadersGroupUrl] = useState('');
   const [waYear1Name, setWaYear1Name] = useState('Group la CRs Mwaka wa Kwanza');
   const [waYear1Url, setWaYear1Url] = useState('');
   const [waYear2Name, setWaYear2Name] = useState('Group la CRs Mwaka wa Pili');
@@ -125,6 +130,10 @@ export const AdminVaultView: React.FC = () => {
   const [waYear3Url, setWaYear3Url] = useState('');
   const [waExtraGroups, setWaExtraGroups] = useState<WhatsAppGroupLinkItem[]>([]);
   const [savingWaGroups, setSavingWaGroups] = useState(false);
+  const [waInlineMessage, setWaInlineMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     setFooterLine1(branding.footerLine1);
@@ -184,6 +193,8 @@ export const AdminVaultView: React.FC = () => {
       (snap) => {
         if (!snap.exists()) return;
         const cfg = snap.data() as WhatsAppGroupsConfig;
+        if (cfg.leadersGroupName) setWaLeadersGroupName(cfg.leadersGroupName);
+        setWaLeadersGroupUrl(cfg.leadersGroupUrl || '');
         if (cfg.year1Name) setWaYear1Name(cfg.year1Name);
         setWaYear1Url(cfg.year1Url || '');
         if (cfg.year2Name) setWaYear2Name(cfg.year2Name);
@@ -581,34 +592,85 @@ export const AdminVaultView: React.FC = () => {
     setSavingWaGroups(true);
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      const cleanedExtras = waExtraGroups
-        .filter((g) => g.label.trim().length >= 2 && g.url.trim().length >= 5)
-        .slice(0, 6)
-        .map((g, idx) => ({
-          id: g.id || `grp_${idx + 1}`,
-          label: g.label.trim().slice(0, 80),
-          url: g.url.trim().slice(0, 280),
-        }));
+    setWaInlineMessage(null);
 
+    const normLeaders = normalizeGroupUrl(waLeadersGroupUrl);
+    const normYear1 = normalizeGroupUrl(waYear1Url);
+    const normYear2 = normalizeGroupUrl(waYear2Url);
+    const normYear3 = normalizeGroupUrl(waYear3Url);
+
+    if (
+      normLeaders === null ||
+      normYear1 === null ||
+      normYear2 === null ||
+      normYear3 === null
+    ) {
+      const msg =
+        'Link moja au zaidi ya WhatsApp si sahihi. Hakikisha umenakili link halisi kama https://chat.whatsapp.com/...';
+      setErrorMessage(msg);
+      setWaInlineMessage({ type: 'error', text: msg });
+      setSavingWaGroups(false);
+      return;
+    }
+
+    const cleanedExtras: WhatsAppGroupLinkItem[] = [];
+    for (let idx = 0; idx < waExtraGroups.length; idx += 1) {
+      const g = waExtraGroups[idx];
+      if (!g.label.trim() && !g.url.trim()) continue;
+      if (g.label.trim().length < 2) {
+        const msg = `Tafadhali weka jina sahihi kwa Group la Ziada #${idx + 1}.`;
+        setErrorMessage(msg);
+        setWaInlineMessage({ type: 'error', text: msg });
+        setSavingWaGroups(false);
+        return;
+      }
+      const normExtra = normalizeGroupUrl(g.url);
+      if (!normExtra) {
+        const msg = `Link ya "${g.label.trim()}" si sahihi. Weka link halisi (mfano https://chat.whatsapp.com/...).`;
+        setErrorMessage(msg);
+        setWaInlineMessage({ type: 'error', text: msg });
+        setSavingWaGroups(false);
+        return;
+      }
+      cleanedExtras.push({
+        id: g.id || `grp_${idx + 1}`,
+        label: g.label.trim().slice(0, 80),
+        url: normExtra.slice(0, 280),
+      });
+      if (cleanedExtras.length >= 6) break;
+    }
+
+    try {
       await setDoc(doc(db, 'settings', 'whatsappGroups'), {
-        year1Name: waYear1Name.trim() || 'Group la CRs Mwaka wa Kwanza',
-        year1Url: waYear1Url.trim(),
-        year2Name: waYear2Name.trim() || 'Group la CRs Mwaka wa Pili',
-        year2Url: waYear2Url.trim(),
-        year3Name: waYear3Name.trim() || 'Group la CRs Mwaka wa Tatu',
-        year3Url: waYear3Url.trim(),
+        leadersGroupName:
+          waLeadersGroupName.trim().slice(0, 100) || 'Group la Viongozi Wote (UDOSO-CNMS)',
+        leadersGroupUrl: normLeaders,
+        year1Name: (waYear1Name.trim() || 'Group la CRs Mwaka wa Kwanza').slice(0, 100),
+        year1Url: normYear1,
+        year2Name: (waYear2Name.trim() || 'Group la CRs Mwaka wa Pili').slice(0, 100),
+        year2Url: normYear2,
+        year3Name: (waYear3Name.trim() || 'Group la CRs Mwaka wa Tatu').slice(0, 100),
+        year3Url: normYear3,
         extraGroups: cleanedExtras,
         updatedByUid: firebaseUser.uid,
         updatedAt: serverTimestamp(),
       });
-      setStatusMessage(
-        'Link za magroup ya WhatsApp (Mwaka 1, 2, 3 na magroup mengine) zimehifadhiwa kikamilifu kwa viongozi wote.',
-      );
+
+      setWaLeadersGroupUrl(normLeaders);
+      setWaYear1Url(normYear1);
+      setWaYear2Url(normYear2);
+      setWaYear3Url(normYear3);
+      setWaExtraGroups(cleanedExtras);
+
+      const okMsg =
+        'Link zote za WhatsApp (Group la Viongozi Wote, Mwaka 1, 2, 3 na magroup ya ziada) zimehifadhiwa kikamilifu.';
+      setStatusMessage(okMsg);
+      setWaInlineMessage({ type: 'success', text: okMsg });
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Imeshindwa kuhifadhi link za WhatsApp.',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Imeshindwa kuhifadhi link za WhatsApp.';
+      setErrorMessage(msg);
+      setWaInlineMessage({ type: 'error', text: msg });
     } finally {
       setSavingWaGroups(false);
     }
@@ -1383,12 +1445,54 @@ export const AdminVaultView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Link2 className="w-4 h-4 text-emerald-700" />
                 <h2 className="text-sm font-bold text-slate-900">
-                  Link za Magroup ya WhatsApp (Mwaka wa 1, 2, 3 &amp; Mengi Zaidi)
+                  Link za Magroup ya WhatsApp (Viongozi Wote, CRs Mwaka 1–3 &amp; Mengi Zaidi)
                 </h2>
               </div>
               <p className="text-xs text-slate-600 mt-1">
-                Bandika link rasmi ya mwaliko (`https://chat.whatsapp.com/...`) kwa kila group ili kiongozi anapobofya kutuma tangazo lifungue moja kwa moja group husika bila kutafuta mwenyewe.
+                Bandika link rasmi ya mwaliko (<span className="font-mono-tabular">https://chat.whatsapp.com/...</span>) kwa Group la Viongozi na magroup ya CRs ili kutuma matangazo, taarifa za vikao na vikumbusho vya ripoti kwa haraka na bure.
               </p>
+            </div>
+          </div>
+
+          {/* Primary Leaders Notification & Reminder Group */}
+          <div className="border-2 border-emerald-200 bg-emerald-50/50 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-emerald-950">
+                  Group Maalumu la Viongozi Wote (Arifa &amp; Vikumbusho vya Ripoti za Siku)
+                </p>
+                <p className="text-[11px] text-emerald-900 mt-0.5">
+                  Link hii itatumika na Katibu Mkuu / Viongozi kutuma kikumbusho cha kila siku kwa viongozi ambao bado hawajaandika ripoti ya siku, pamoja na arifa fupi tangazo au kikao kipya kinapopakiwa.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                  Jina la Group la Viongozi
+                </label>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={waLeadersGroupName}
+                  onChange={(e) => setWaLeadersGroupName(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                  Link ya Group la Viongozi (WhatsApp Invite URL)
+                </label>
+                <input
+                  type="text"
+                  inputMode="url"
+                  maxLength={300}
+                  placeholder="https://chat.whatsapp.com/..."
+                  value={waLeadersGroupUrl}
+                  onChange={(e) => setWaLeadersGroupUrl(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
             </div>
           </div>
 
@@ -1402,6 +1506,7 @@ export const AdminVaultView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  maxLength={100}
                   value={waYear1Name}
                   onChange={(e) => setWaYear1Name(e.target.value)}
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
@@ -1412,7 +1517,9 @@ export const AdminVaultView: React.FC = () => {
                   Link ya Group la WhatsApp
                 </label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  maxLength={300}
                   placeholder="https://chat.whatsapp.com/..."
                   value={waYear1Url}
                   onChange={(e) => setWaYear1Url(e.target.value)}
@@ -1430,6 +1537,7 @@ export const AdminVaultView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  maxLength={100}
                   value={waYear2Name}
                   onChange={(e) => setWaYear2Name(e.target.value)}
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
@@ -1440,7 +1548,9 @@ export const AdminVaultView: React.FC = () => {
                   Link ya Group la WhatsApp
                 </label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  maxLength={300}
                   placeholder="https://chat.whatsapp.com/..."
                   value={waYear2Url}
                   onChange={(e) => setWaYear2Url(e.target.value)}
@@ -1458,6 +1568,7 @@ export const AdminVaultView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  maxLength={100}
                   value={waYear3Name}
                   onChange={(e) => setWaYear3Name(e.target.value)}
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
@@ -1468,7 +1579,9 @@ export const AdminVaultView: React.FC = () => {
                   Link ya Group la WhatsApp
                 </label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  maxLength={300}
                   placeholder="https://chat.whatsapp.com/..."
                   value={waYear3Url}
                   onChange={(e) => setWaYear3Url(e.target.value)}
@@ -1482,7 +1595,7 @@ export const AdminVaultView: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold text-slate-900">
-                  Magroup ya Ziada (Hiari — mfano Viongozi CNMS, Mwaka wa 4)
+                  Magroup ya Ziada (Hiari — mfano Wabunge USRC, Mwaka wa 4)
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   Unaweza kuongeza hadi magroup 6 mengine ya WhatsApp yakiwa tayari kwa kuchaguliwa wakati wa kutuma tangazo.
@@ -1516,6 +1629,7 @@ export const AdminVaultView: React.FC = () => {
                   </label>
                   <input
                     type="text"
+                    maxLength={80}
                     placeholder="Mfano: Group la Wabunge / CRs Wote"
                     value={grp.label}
                     onChange={(e) =>
@@ -1533,7 +1647,9 @@ export const AdminVaultView: React.FC = () => {
                     Link ya Group (URL)
                   </label>
                   <input
-                    type="url"
+                    type="text"
+                    inputMode="url"
+                    maxLength={280}
                     placeholder="https://chat.whatsapp.com/..."
                     value={grp.url}
                     onChange={(e) =>
@@ -1561,6 +1677,21 @@ export const AdminVaultView: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {waInlineMessage && (
+            <div
+              className={`flex items-center gap-2 text-xs rounded-lg px-4 py-3 border ${
+                waInlineMessage.type === 'success'
+                  ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                  : 'text-red-700 bg-red-50 border-red-200'
+              }`}
+            >
+              {waInlineMessage.type === 'success' && (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{waInlineMessage.text}</span>
+            </div>
+          )}
 
           <div className="flex justify-end">
             <button

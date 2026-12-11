@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BellRing,
   Calendar,
   CheckCircle2,
   ClipboardCheck,
@@ -40,13 +41,20 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { buildMeetingQrUrl } from '../lib/portalUrl';
 import { generateQrDataUrl } from '../lib/qrContacts';
+import {
+  buildLeadersMeetingAlertText,
+  copyTextWithFallback,
+  normalizeGroupUrl,
+} from '../lib/whatsappDispatch';
 import type {
   MeetingAudienceType,
   MeetingDoc,
   MeetingResponseDoc,
   MeetingStatus,
+  WhatsAppGroupsConfig,
 } from '../types/udoso';
 import { AdminPasswordModal } from './AdminPasswordModal';
+import { LeadersGroupDispatchPanel } from './LeadersGroupDispatchPanel';
 import { LivePresentationStudio } from './LivePresentationStudio';
 
 export interface MeetingStudioPrefill {
@@ -121,6 +129,14 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   const [prefillLeaders, setPrefillLeaders] = useState(true);
   const [prefillRsvps, setPrefillRsvps] = useState(true);
   const [pendingDeleteMeeting, setPendingDeleteMeeting] = useState<MeetingDoc | null>(null);
+  const [waGroupsConfig, setWaGroupsConfig] = useState<WhatsAppGroupsConfig | null>(null);
+  const [leadersAlertDispatch, setLeadersAlertDispatch] = useState<{
+    heading: string;
+    subheading: string;
+    message: string;
+    qrDataUrl?: string;
+    meetingId?: string;
+  } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -150,7 +166,17 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'meetings'),
     );
-    return () => unsub();
+    const unsubWa = onSnapshot(
+      doc(db, 'settings', 'whatsappGroups'),
+      (snap) => {
+        setWaGroupsConfig(snap.exists() ? (snap.data() as WhatsAppGroupsConfig) : null);
+      },
+      () => {},
+    );
+    return () => {
+      unsub();
+      unsubWa();
+    };
   }, [firebaseUser, userAccount?.active, userAccount?.emailLower, isAdmin, effectiveOfficeId, selectedMeetingId]);
 
   const selectedMeeting = useMemo(
@@ -327,6 +353,29 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         });
       }
 
+      const meetingUrl = buildMeetingQrUrl(id, branding.publicPortalUrl);
+      const qrImg = await generateQrDataUrl(meetingUrl).catch(() => '');
+      const alertText = buildLeadersMeetingAlertText({
+        title: title.trim(),
+        officeName: currentOffice.name,
+        meetingDate,
+        meetingTime: meetingTime.trim() || '16:00',
+        venue: venue.trim(),
+        attendeesLabel: attendeesLabel.trim(),
+        agendas,
+        description: description.trim(),
+        meetingUrl,
+      });
+
+      setLeadersAlertDispatch({
+        heading: 'Kikao Kimeundwa! Tuma Taarifa Kwenye Group la Viongozi',
+        subheading:
+          'Taarifa fupi ya kikao (tarehe, muda, mahali, agenda na link/QR ya uthibitisho) iko tayari kutumwa kwenye Group la Viongozi Wote.',
+        message: alertText,
+        qrDataUrl: qrImg || undefined,
+        meetingId: id,
+      });
+
       setSelectedMeetingId(id);
       setShowCreateForm(false);
       setTitle('');
@@ -340,6 +389,30 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const openLeadersAlertForMeeting = (mtg: MeetingDoc) => {
+    const meetingUrl = buildMeetingQrUrl(mtg.id, branding.publicPortalUrl);
+    const alertText = buildLeadersMeetingAlertText({
+      title: mtg.title,
+      officeName: mtg.officeName,
+      meetingDate: mtg.meetingDate,
+      meetingTime: mtg.meetingTime,
+      venue: mtg.venue,
+      attendeesLabel: mtg.attendeesLabel,
+      agendas: mtg.agendas,
+      description: mtg.description,
+      meetingUrl,
+    });
+    setLeadersAlertDispatch({
+      heading: `Taarifa ya Kikao · ${mtg.title}`,
+      subheading:
+        'Tuma taarifa hii fupi yenye maelezo ya msingi ya kikao na QR Code moja kwa moja kwa viongozi.',
+      message: alertText,
+      qrDataUrl: meetingQrDataUrl || undefined,
+      meetingId: mtg.id,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleUpdateMeetingStatus = async (status: MeetingStatus) => {
@@ -469,6 +542,35 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
           {errorMsg}
         </div>
+      )}
+
+      {leadersAlertDispatch && (
+        <LeadersGroupDispatchPanel
+          heading={leadersAlertDispatch.heading}
+          subheading={leadersAlertDispatch.subheading}
+          defaultMessage={leadersAlertDispatch.message}
+          targetGroups={
+            normalizeGroupUrl(waGroupsConfig?.leadersGroupUrl)
+              ? [
+                  {
+                    id: 'leaders_group',
+                    label:
+                      waGroupsConfig?.leadersGroupName || 'Group la Viongozi Wote',
+                    url: normalizeGroupUrl(waGroupsConfig?.leadersGroupUrl) || '',
+                  },
+                ]
+              : []
+          }
+          attachmentDataUrl={leadersAlertDispatch.qrDataUrl}
+          attachmentName={
+            leadersAlertDispatch.meetingId
+              ? `QR_Kikao_${leadersAlertDispatch.meetingId}.png`
+              : 'QR_Kikao.png'
+          }
+          attachmentMime={leadersAlertDispatch.qrDataUrl ? 'image/png' : undefined}
+          onClose={() => setLeadersAlertDispatch(null)}
+          onAfterAction={(msg) => setStatusMsg(msg)}
+        />
       )}
 
       {/* Create Meeting Form */}
@@ -823,6 +925,14 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                     </div>
 
                     <div className="pt-3 border-t border-slate-200 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openLeadersAlertForMeeting(selectedMeeting)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        Arifu Group la Viongozi (WhatsApp)
+                      </button>
                       {onOpenAnnouncementStudio && (
                         <button
                           type="button"
@@ -839,7 +949,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                           onClick={onNavigateDirectives}
                           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg"
                         >
-                          Tuma Kwenye Magroup ya WhatsApp
+                          Tuma Kwenye Magroup ya CRs
                         </button>
                       )}
                     </div>
@@ -871,7 +981,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          void navigator.clipboard?.writeText(selectedMeetingUrl);
+                          copyTextWithFallback(selectedMeetingUrl);
                           setStatusMsg('Link ya QR ya kikao imenakiliwa.');
                         }}
                         className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 border border-slate-300 rounded-lg hover:bg-slate-50"

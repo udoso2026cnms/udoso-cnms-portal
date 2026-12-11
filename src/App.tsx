@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Award,
   CalendarDays,
@@ -98,6 +98,21 @@ const MainShell: React.FC = () => {
   const handleConsumePrefill = useCallback(() => {
     setMeetingStudioPrefill(null);
   }, []);
+
+  // Preload core lazy view chunks cleanly during browser idle time for instantaneous tab switching
+  useEffect(() => {
+    if (!firebaseUser || !userAccount?.active) return;
+    const timer = window.setTimeout(() => {
+      void import('./components/MonthlyReportsView');
+      void import('./components/DirectivesWhatsAppView');
+      void import('./components/MeetingsView');
+      void import('./components/OfficialAnnouncementStudio');
+      if (isAdmin) {
+        void import('./components/AdminVaultView');
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [firebaseUser, userAccount?.active, isAdmin]);
 
   if (!authReady || loadingAccount) {
     return (

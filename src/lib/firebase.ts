@@ -16,6 +16,8 @@ import {
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -152,8 +154,10 @@ function createFirestoreDb(): Firestore {
     return initializeFirestore(
       app,
       {
-        localCache: memoryLocalCache(),
-        experimentalForceLongPolling: true,
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId,
     );
@@ -162,7 +166,8 @@ function createFirestoreDb(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
+          localCache: memoryLocalCache(),
+          experimentalAutoDetectLongPolling: true,
         },
         firebaseConfig.firestoreDatabaseId,
       );

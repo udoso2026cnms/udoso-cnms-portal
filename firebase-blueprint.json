@@ -226,9 +226,11 @@
     },
     "WhatsAppGroupsConfig": {
       "title": "WhatsAppGroupsConfig",
-      "description": "Official WhatsApp invite links for Year 1, Year 2, Year 3 CRs and optional extra groups.",
+      "description": "Official WhatsApp invite links for Leaders notification group, Year 1, Year 2, Year 3 CRs and optional extra groups.",
       "type": "object",
       "properties": {
+        "leadersGroupName": { "type": "string", "maxLength": 100 },
+        "leadersGroupUrl": { "type": "string", "maxLength": 300 },
         "year1Name": { "type": "string", "maxLength": 100 },
         "year1Url": { "type": "string", "maxLength": 300 },
         "year2Name": { "type": "string", "maxLength": 100 },
@@ -243,11 +245,13 @@
     },
     "ReportMonthSettings": {
       "title": "ReportMonthSettings",
-      "description": "Admin-configured report writing deadline and tracking start date for a month.",
+      "description": "Admin-configured uniform daily record cutoff (default 24th 12:00 PM), submission deadline (default 24th 2:00 PM), and tracking start date for a month.",
       "type": "object",
       "properties": {
         "monthKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
-        "deadlineIso": { "type": "string", "maxLength": 30 },
+        "recordDeadlineIso": { "type": "string", "maxLength": 40 },
+        "recordDeadlineTimestamp": { "type": "string", "format": "date-time" },
+        "deadlineIso": { "type": "string", "maxLength": 40 },
         "deadlineTimestamp": { "type": "string", "format": "date-time" },
         "trackingStartDate": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "isForceClosed": { "type": "boolean" },

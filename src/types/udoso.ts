@@ -167,6 +167,8 @@ export interface WhatsAppGroupLinkItem {
 }
 
 export interface WhatsAppGroupsConfig {
+  leadersGroupName?: string;
+  leadersGroupUrl?: string;
   year1Name: string;
   year1Url: string;
   year2Name: string;
@@ -180,9 +182,11 @@ export interface WhatsAppGroupsConfig {
 
 export interface ReportMonthSettings {
   monthKey: string;
+  trackingStartDate: string;
+  recordDeadlineIso?: string;
+  recordDeadlineTimestamp?: unknown;
   deadlineIso: string;
   deadlineTimestamp?: unknown;
-  trackingStartDate: string;
   isForceClosed: boolean;
   updatedByUid: string;
   updatedAt?: unknown;

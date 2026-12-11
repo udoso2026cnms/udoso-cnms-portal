@@ -111,6 +111,15 @@ service cloud.firestore {
         );
     }
 
+    function isBeforeDailyRecordDeadline(monthKey) {
+      return isBeforeReportDeadline(monthKey)
+        && (
+          !exists(/databases/$(database)/documents/reportSettings/$(monthKey))
+          || !('recordDeadlineTimestamp' in get(/databases/$(database)/documents/reportSettings/$(monthKey)).data)
+          || request.time <= get(/databases/$(database)/documents/reportSettings/$(monthKey)).data.recordDeadlineTimestamp
+        );
+    }
+
     // ------------------------------------------------------------------
     // Entity Validation Blueprints
     // ------------------------------------------------------------------
@@ -154,9 +163,12 @@ service cloud.firestore {
           'year3Name', 'year3Url', 'extraGroups', 'updatedByUid', 'updatedAt'
         ])
         && data.keys().hasOnly([
+          'leadersGroupName', 'leadersGroupUrl',
           'year1Name', 'year1Url', 'year2Name', 'year2Url',
           'year3Name', 'year3Url', 'extraGroups', 'updatedByUid', 'updatedAt'
         ])
+        && (!('leadersGroupName' in data) || (data.leadersGroupName is string && data.leadersGroupName.size() <= 100))
+        && (!('leadersGroupUrl' in data) || (data.leadersGroupUrl is string && data.leadersGroupUrl.size() <= 300))
         && data.year1Name is string && data.year1Name.size() <= 100
         && data.year1Url is string && data.year1Url.size() <= 300
         && data.year2Name is string && data.year2Name.size() <= 100
@@ -182,11 +194,14 @@ service cloud.firestore {
           'isForceClosed', 'updatedByUid', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'monthKey', 'trackingStartDate', 'deadlineIso', 'deadlineTimestamp',
+          'monthKey', 'trackingStartDate', 'recordDeadlineIso', 'recordDeadlineTimestamp',
+          'deadlineIso', 'deadlineTimestamp',
           'isForceClosed', 'updatedByUid', 'updatedAt'
         ])
         && data.monthKey is string && data.monthKey == monthKey && data.monthKey.matches('^\\d{4}-\\d{2}$')
         && data.trackingStartDate is string && (data.trackingStartDate == '' || data.trackingStartDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && (!('recordDeadlineIso' in data) || (data.recordDeadlineIso is string && data.recordDeadlineIso.size() <= 40))
+        && (!('recordDeadlineTimestamp' in data) || data.recordDeadlineTimestamp is timestamp)
         && data.deadlineIso is string && data.deadlineIso.size() <= 40
         && (!('deadlineTimestamp' in data) || data.deadlineTimestamp is timestamp)
         && data.isForceClosed is bool
@@ -1267,7 +1282,7 @@ service cloud.firestore {
           || (
             incoming().officeId == getAccount().officeId
             && isMonthReportUnlocked(incoming().monthKey, incoming().officeId)
-            && isBeforeReportDeadline(incoming().monthKey)
+            && isBeforeDailyRecordDeadline(incoming().monthKey)
           )
         );
       allow update: if isValidId(logId)
@@ -1283,8 +1298,8 @@ service cloud.firestore {
             && incoming().officeId == existing().officeId
             && isMonthReportUnlocked(existing().monthKey, existing().officeId)
             && isMonthReportUnlocked(incoming().monthKey, incoming().officeId)
-            && isBeforeReportDeadline(existing().monthKey)
-            && isBeforeReportDeadline(incoming().monthKey)
+            && isBeforeDailyRecordDeadline(existing().monthKey)
+            && isBeforeDailyRecordDeadline(incoming().monthKey)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'monthKey', 'dateKey', 'displayDate', 'isNoActivity',
               'tukio', 'utekelezaji', 'hatua', 'allowedEmails', 'updatedAt'

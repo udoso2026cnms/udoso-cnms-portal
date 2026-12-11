@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
   CalendarCheck2,
   CalendarX2,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
   Send,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -39,7 +41,19 @@ import {
 } from '../data/cnmsConstants';
 import { computeOfficeAllowedEmails } from '../lib/accessHelpers';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { resolvePublicPortalBaseUrl } from '../lib/portalUrl';
 import { exportReportToDocx, exportReportToPdf } from '../lib/reportExporters';
+import {
+  buildCumulativeReminderWhatsAppMessage,
+  buildDailyReminderWhatsAppMessage,
+  computeCumulativeReportCompliance,
+  computeDailyReportCompliance,
+  extractDateKeyFromIso,
+  formatSwahiliDateTimeLabel,
+  getDefaultUniformMonthSchedule,
+  normalizeGroupUrl,
+  toLocalDateTimeInputValue,
+} from '../lib/whatsappDispatch';
 import type {
   DailyActivityLog,
   MergedReport,
@@ -49,9 +63,11 @@ import type {
   ReportMonthSettings,
   ReportRow,
   ReportSignatoryInfo,
+  WhatsAppGroupsConfig,
 } from '../types/udoso';
 import { AdminPasswordModal } from './AdminPasswordModal';
 import { UdomEmblem, UdosoEmblem } from './InstitutionalEmblems';
+import { LeadersGroupDispatchPanel } from './LeadersGroupDispatchPanel';
 import { OfficialHeaderBar } from './OfficialHeaderBar';
 
 function getCurrentMonthKey(): string {
@@ -98,9 +114,14 @@ export const MonthlyReportsView: React.FC = () => {
 
   // Firestore data
   const [officeLogs, setOfficeLogs] = useState<DailyActivityLog[]>([]);
+  const [allMonthLogs, setAllMonthLogs] = useState<DailyActivityLog[]>([]);
   const [monthlyReports, setMonthlyReports] = useState<MonthlyReport[]>([]);
   const [mergedReport, setMergedReport] = useState<MergedReport | null>(null);
   const [reportSettings, setReportSettings] = useState<ReportMonthSettings | null>(null);
+  const [waGroupsConfig, setWaGroupsConfig] = useState<WhatsAppGroupsConfig | null>(null);
+  const [reminderMode, setReminderMode] = useState<'cumulative' | 'single'>('cumulative');
+  const [reminderDateIso, setReminderDateIso] = useState<string>(getTodayIso);
+  const [showAdminReminderPanel, setShowAdminReminderPanel] = useState<boolean>(false);
   const [submittingReport, setSubmittingReport] = useState<boolean>(false);
   const [mergingAll, setMergingAll] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -108,6 +129,7 @@ export const MonthlyReportsView: React.FC = () => {
 
   // Admin month deadline & tracking start date config
   const [trackingStartInput, setTrackingStartInput] = useState<string>('');
+  const [recordDeadlineInput, setRecordDeadlineInput] = useState<string>('');
   const [deadlineInput, setDeadlineInput] = useState<string>('');
   const [forceClosedInput, setForceClosedInput] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
@@ -140,8 +162,11 @@ export const MonthlyReportsView: React.FC = () => {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as DailyActivityLog)
+        const rawDocs = snap.docs.map((d) => d.data() as DailyActivityLog);
+        if (isAdmin) {
+          setAllMonthLogs(rawDocs);
+        }
+        const list = rawDocs
           .filter((d) => d.officeId === effectiveOfficeId && d.monthKey === monthKey)
           .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
         setOfficeLogs(list);
@@ -193,41 +218,42 @@ export const MonthlyReportsView: React.FC = () => {
       },
       (err) => handleFirestoreError(err, OperationType.GET, `mergedReports/${monthKey}`),
     );
-    return () => unsub();
+    const unsubWa = onSnapshot(
+      doc(db, 'settings', 'whatsappGroups'),
+      (snap) => {
+        setWaGroupsConfig(snap.exists() ? (snap.data() as WhatsAppGroupsConfig) : null);
+      },
+      () => {},
+    );
+    return () => {
+      unsub();
+      unsubWa();
+    };
   }, [firebaseUser, userAccount?.active, isAdmin, monthKey]);
 
-  // Subscribe to reportSettings for selected month (trackingStartDate + deadline)
+  // Subscribe to reportSettings for selected month (trackingStartDate + uniform record cutoff + submission deadline)
   useEffect(() => {
     if (!firebaseUser || !userAccount?.active) return;
+    const defaults = getDefaultUniformMonthSchedule(monthKey);
     const unsub = onSnapshot(
       doc(db, 'reportSettings', monthKey),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as ReportMonthSettings;
           setReportSettings(data);
-          setTrackingStartInput(data.trackingStartDate || `${monthKey}-01`);
+          setTrackingStartInput(data.trackingStartDate || defaults.trackingStartDate);
           setForceClosedInput(Boolean(data.isForceClosed));
-          if (data.deadlineIso) {
-            const d = new Date(data.deadlineIso);
-            if (!Number.isNaN(d.getTime())) {
-              const localIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
-                2,
-                '0',
-              )}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(
-                2,
-                '0',
-              )}:${String(d.getMinutes()).padStart(2, '0')}`;
-              setDeadlineInput(localIso);
-            } else {
-              setDeadlineInput('');
-            }
-          } else {
-            setDeadlineInput('');
-          }
+          setRecordDeadlineInput(
+            toLocalDateTimeInputValue(data.recordDeadlineIso) || defaults.recordDeadlineIso,
+          );
+          setDeadlineInput(
+            toLocalDateTimeInputValue(data.deadlineIso) || defaults.deadlineIso,
+          );
         } else {
           setReportSettings(null);
-          setTrackingStartInput(`${monthKey}-01`);
-          setDeadlineInput('');
+          setTrackingStartInput(defaults.trackingStartDate);
+          setRecordDeadlineInput(defaults.recordDeadlineIso);
+          setDeadlineInput(defaults.deadlineIso);
           setForceClosedInput(false);
         }
       },
@@ -298,39 +324,154 @@ export const MonthlyReportsView: React.FC = () => {
     return [];
   }, [officeLogs, currentOfficeSubmission]);
 
-  const isDeadlineExpired = useMemo(() => {
-    if (!reportSettings) return false;
-    if (reportSettings.isForceClosed) return true;
-    if (!reportSettings.deadlineIso) return false;
-    const ms = new Date(reportSettings.deadlineIso).getTime();
-    return !Number.isNaN(ms) && Date.now() > ms;
-  }, [reportSettings]);
+  const defaultSchedule = useMemo(
+    () => getDefaultUniformMonthSchedule(monthKey),
+    [monthKey],
+  );
 
-  const isLockedForLeader =
+  const effectiveTrackingStartDate = useMemo(() => {
+    if (
+      reportSettings?.trackingStartDate &&
+      reportSettings.trackingStartDate.startsWith(monthKey)
+    ) {
+      return reportSettings.trackingStartDate;
+    }
+    return defaultSchedule.trackingStartDate;
+  }, [reportSettings?.trackingStartDate, monthKey, defaultSchedule.trackingStartDate]);
+
+  const effectiveRecordDeadlineIso =
+    reportSettings?.recordDeadlineIso || defaultSchedule.recordDeadlineIso;
+
+  const effectiveDeadlineIso =
+    reportSettings?.deadlineIso || defaultSchedule.deadlineIso;
+
+  const effectiveRecordCutoffDateKey = useMemo(() => {
+    const extracted = extractDateKeyFromIso(effectiveRecordDeadlineIso);
+    if (extracted && extracted.startsWith(monthKey)) return extracted;
+    return defaultSchedule.recordDeadlineIso.slice(0, 10);
+  }, [effectiveRecordDeadlineIso, monthKey, defaultSchedule.recordDeadlineIso]);
+
+  const isDeadlineExpired = useMemo(() => {
+    if (reportSettings?.isForceClosed) return true;
+    const ms = new Date(effectiveDeadlineIso).getTime();
+    return !Number.isNaN(ms) && Date.now() > ms;
+  }, [reportSettings?.isForceClosed, effectiveDeadlineIso]);
+
+  const isRecordDeadlineExpired = useMemo(() => {
+    if (isDeadlineExpired) return true;
+    const ms = new Date(effectiveRecordDeadlineIso).getTime();
+    return !Number.isNaN(ms) && Date.now() > ms;
+  }, [isDeadlineExpired, effectiveRecordDeadlineIso]);
+
+  const isSubmissionLockedForLeader =
     !isAdmin &&
     (currentOfficeSubmission?.status === 'submitted' ||
       currentOfficeSubmission?.status === 'merged' ||
       isDeadlineExpired);
 
-  // Compute missing earlier days from trackingStartDate up to min(target - 1, today)
+  const isLockedForLeader =
+    !isAdmin &&
+    (currentOfficeSubmission?.status === 'submitted' ||
+      currentOfficeSubmission?.status === 'merged' ||
+      isRecordDeadlineExpired);
+
+  const portalUrl = useMemo(
+    () => resolvePublicPortalBaseUrl(branding.publicPortalUrl),
+    [branding.publicPortalUrl],
+  );
+
+  const cumulativeCompliance = useMemo(
+    () =>
+      computeCumulativeReportCompliance({
+        leaders,
+        offices,
+        logs: allMonthLogs,
+        monthKey,
+        trackingStartDate: effectiveTrackingStartDate,
+        recordCutoffDateKey: effectiveRecordCutoffDateKey,
+        upToDateIso: getTodayIso(),
+      }),
+    [
+      leaders,
+      offices,
+      allMonthLogs,
+      monthKey,
+      effectiveTrackingStartDate,
+      effectiveRecordCutoffDateKey,
+    ],
+  );
+
+  const cumulativeReminderMessage = useMemo(
+    () =>
+      buildCumulativeReminderWhatsAppMessage({
+        compliance: cumulativeCompliance,
+        recordDeadlineIso: effectiveRecordDeadlineIso,
+        submissionDeadlineIso: effectiveDeadlineIso,
+        portalUrl,
+      }),
+    [
+      cumulativeCompliance,
+      effectiveRecordDeadlineIso,
+      effectiveDeadlineIso,
+      portalUrl,
+    ],
+  );
+
+  const dailyCompliance = useMemo(
+    () =>
+      computeDailyReportCompliance({
+        leaders,
+        offices,
+        logs: allMonthLogs,
+        dateKey: reminderDateIso,
+      }),
+    [leaders, offices, allMonthLogs, reminderDateIso],
+  );
+
+  const dailyReminderMessage = useMemo(
+    () =>
+      buildDailyReminderWhatsAppMessage({
+        compliance: dailyCompliance,
+        portalUrl,
+      }),
+    [dailyCompliance, portalUrl],
+  );
+
+  const activeReminderMessage =
+    reminderMode === 'cumulative' ? cumulativeReminderMessage : dailyReminderMessage;
+
+  const leadersGroupTarget = useMemo(() => {
+    const cleanUrl = normalizeGroupUrl(waGroupsConfig?.leadersGroupUrl) || '';
+    if (!cleanUrl) return [];
+    return [
+      {
+        id: 'leaders_group',
+        label: waGroupsConfig?.leadersGroupName || 'Group la Viongozi Wote',
+        url: cleanUrl,
+      },
+    ];
+  }, [waGroupsConfig]);
+
+  // Compute missing earlier days from effectiveTrackingStartDate up to min(target - 1, today, cutoffDate)
   const getMissingPreviousDates = useMemo(() => {
     const today = getTodayIso();
-    const monthStart = `${monthKey}-01`;
-    const trackingStart =
-      reportSettings?.trackingStartDate && reportSettings.trackingStartDate.startsWith(monthKey)
-        ? reportSettings.trackingStartDate
-        : monthStart;
+    const maxAllowedToday =
+      today <= effectiveRecordCutoffDateKey ? today : effectiveRecordCutoffDateKey;
 
     return (targetIso: string): string[] => {
       if (!targetIso.startsWith(monthKey)) return [];
-      const cap = targetIso <= today ? targetIso : today;
+      const cappedTarget =
+        targetIso <= effectiveRecordCutoffDateKey
+          ? targetIso
+          : effectiveRecordCutoffDateKey;
+      const cap = cappedTarget <= maxAllowedToday ? cappedTarget : maxAllowedToday;
       const loggedDates = new Set(officeLogs.map((l) => l.dateKey));
       const missing: string[] = [];
 
-      const startDay = Number(trackingStart.slice(8, 10));
+      const startDay = Number(effectiveTrackingStartDate.slice(8, 10));
       const capDay = Number(cap.slice(8, 10));
-      const targetDay = Number(targetIso.slice(8, 10));
-      const maxPrevDay = targetIso <= today ? targetDay - 1 : capDay;
+      const targetDay = Number(cappedTarget.slice(8, 10));
+      const maxPrevDay = cappedTarget <= maxAllowedToday ? targetDay - 1 : capDay;
 
       for (let d = startDay; d <= maxPrevDay; d += 1) {
         const iso = `${monthKey}-${String(d).padStart(2, '0')}`;
@@ -340,7 +481,7 @@ export const MonthlyReportsView: React.FC = () => {
       }
       return missing;
     };
-  }, [monthKey, reportSettings?.trackingStartDate, officeLogs]);
+  }, [monthKey, effectiveTrackingStartDate, effectiveRecordCutoffDateKey, officeLogs]);
 
   const missingPriorDaysForSelectedDate = useMemo(
     () => (editingLog ? [] : getMissingPreviousDates(dateKey)),
@@ -401,14 +542,21 @@ export const MonthlyReportsView: React.FC = () => {
     if (!firebaseUser || !userAccount) return;
     if (isLockedForLeader) {
       setErrorMsg(
-        isDeadlineExpired
-          ? 'Muda wa kuwasilisha ripoti ya mwezi huu umeshapita (Deadline imefungwa).'
+        isRecordDeadlineExpired
+          ? `Muda wa kujaza kumbukumbu za kila siku (${formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}) umefungwa kwa usawa kwa ofisi zote.`
           : 'Ripoti ya mwezi huu imeshawasilishwa kwa Katibu Mkuu Mtendaji. Hairuhusiwi kuhariri tena.',
       );
       return;
     }
     setErrorMsg(null);
     setFeedback(null);
+
+    if (!isAdmin && dateKey.startsWith(monthKey) && dateKey > effectiveRecordCutoffDateKey) {
+      setErrorMsg(
+        `Huwezi kujaza tarehe baada ya ${formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}! Rekodi za mwezi ${monthLabelSw} zinaishia tarehe hiyo ili ofisi zote ziwe na muda ulio sawa.`,
+      );
+      return;
+    }
 
     if (!isAdmin && !editingLog && missingPriorDaysForSelectedDate.length > 0) {
       const firstMissing = formatDisplayDateFromIso(missingPriorDaysForSelectedDate[0]);
@@ -510,9 +658,11 @@ export const MonthlyReportsView: React.FC = () => {
 
   const handleSubmitMonthlyReport = async () => {
     if (!firebaseUser || !userAccount || !currentOffice) return;
-    if (isLockedForLeader) {
+    if (isSubmissionLockedForLeader) {
       setErrorMsg(
-        'Ripoti hii imeshawasilishwa kwa Katibu Mkuu Mtendaji na imefungwa.',
+        isDeadlineExpired
+          ? `Muda wa kuwasilisha ripoti kwa Katibu Mkuu Mtendaji (${formatSwahiliDateTimeLabel(effectiveDeadlineIso)}) umefungwa.`
+          : 'Ripoti hii imeshawasilishwa kwa Katibu Mkuu Mtendaji na imefungwa.',
       );
       return;
     }
@@ -650,6 +800,17 @@ export const MonthlyReportsView: React.FC = () => {
     }
   };
 
+  const handleApplyOfficial24thSchedule = () => {
+    const defaults = getDefaultUniformMonthSchedule(monthKey);
+    setTrackingStartInput(defaults.trackingStartDate);
+    setRecordDeadlineInput(defaults.recordDeadlineIso);
+    setDeadlineInput(defaults.deadlineIso);
+    setForceClosedInput(false);
+    setFeedback(
+      `Ratiba rasmi ya ${monthLabelSw} imewekwa kwenye fomu (Mwisho kujaza: Tarehe 24 Saa 6:00 Mchana · Kutuma Ripoti: Saa 8:00 Mchana). Bofya "Hifadhi Mipangilio" kuthibitisha.`,
+    );
+  };
+
   const handleSaveReportSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin || !firebaseUser) return;
@@ -657,10 +818,21 @@ export const MonthlyReportsView: React.FC = () => {
     setErrorMsg(null);
     setFeedback(null);
     try {
-      const deadlineIsoVal = deadlineInput ? new Date(deadlineInput).toISOString() : '';
+      const defaults = getDefaultUniformMonthSchedule(monthKey);
+      const recordIsoVal = recordDeadlineInput
+        ? new Date(recordDeadlineInput).toISOString()
+        : new Date(defaults.recordDeadlineIso).toISOString();
+      const deadlineIsoVal = deadlineInput
+        ? new Date(deadlineInput).toISOString()
+        : new Date(defaults.deadlineIso).toISOString();
+
       const payload: Record<string, unknown> = {
         monthKey,
-        trackingStartDate: trackingStartInput || `${monthKey}-01`,
+        trackingStartDate: trackingStartInput || defaults.trackingStartDate,
+        recordDeadlineIso: recordIsoVal,
+        recordDeadlineTimestamp: recordIsoVal
+          ? Timestamp.fromDate(new Date(recordIsoVal))
+          : deleteField(),
         deadlineIso: deadlineIsoVal,
         deadlineTimestamp: deadlineIsoVal
           ? Timestamp.fromDate(new Date(deadlineIsoVal))
@@ -671,7 +843,7 @@ export const MonthlyReportsView: React.FC = () => {
       };
       await setDoc(doc(db, 'reportSettings', monthKey), payload, { merge: true });
       setFeedback(
-        `Mipangilio ya mwezi ${monthLabelSw} (tarehe ya kuanza & deadline) imehifadhiwa kikamilifu.`,
+        `Mipangilio ya usawa ya mwezi ${monthLabelSw} (Mwisho wa kujaza: ${formatSwahiliDateTimeLabel(recordIsoVal)} · Kutuma ripoti: ${formatSwahiliDateTimeLabel(deadlineIsoVal)}) imehifadhiwa kikamilifu.`,
       );
     } catch (err) {
       setErrorMsg(
@@ -1001,8 +1173,18 @@ export const MonthlyReportsView: React.FC = () => {
           <span>
             {isDeadlineExpired ? (
               <>
-                Muda wa kurekodi na kuwasilisha ripoti ya mwezi{' '}
+                Muda wa kujaza kumbukumbu na kuwasilisha ripoti ya mwezi{' '}
                 <span className="font-semibold">{monthLabelSw}</span> umefungwa na Katibu Mkuu Mtendaji.
+              </>
+            ) : isRecordDeadlineExpired ? (
+              <>
+                Muda wa kujaza kumbukumbu za kila siku ({formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}) umefungwa kwa ofisi zote.{' '}
+                {!isSubmissionLockedForLeader && (
+                  <span className="font-semibold text-blue-900">
+                    Bado unaweza kuwasilisha ripoti yako kwenye Tab 2 kabla ya{' '}
+                    {formatSwahiliDateTimeLabel(effectiveDeadlineIso)}.
+                  </span>
+                )}
               </>
             ) : (
               <>
@@ -1052,14 +1234,23 @@ export const MonthlyReportsView: React.FC = () => {
         </div>
       )}
 
-      {reportSettings?.deadlineIso && !isDeadlineExpired && (
-        <div className="flex items-center gap-2 text-xs text-blue-950 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5">
-          <Clock className="w-4 h-4 text-blue-800 shrink-0" />
-          <span>
-            Mwisho wa kurekodi na kuwasilisha ripoti ya {monthLabelSw}:{' '}
-            <span className="font-mono-tabular font-bold">
-              {new Date(reportSettings.deadlineIso).toLocaleString()}
+      {!isDeadlineExpired && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-blue-950 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-blue-800 shrink-0" />
+            <span>
+              Ratiba Rasmi ({monthLabelSw}): Mwisho wa Kujaza Siku:{' '}
+              <span className="font-mono-tabular font-bold">
+                {formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}
+              </span>
+              {' · '}Mwisho wa Kutuma Ripoti:{' '}
+              <span className="font-mono-tabular font-bold">
+                {formatSwahiliDateTimeLabel(effectiveDeadlineIso)}
+              </span>
             </span>
+          </div>
+          <span className="text-[11px] text-blue-800 font-medium">
+            Muda wa usawa kwa ofisi zote 8
           </span>
         </div>
       )}
@@ -1074,6 +1265,204 @@ export const MonthlyReportsView: React.FC = () => {
       {errorMsg && (
         <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
           {errorMsg}
+        </div>
+      )}
+
+      {isAdmin && activeTab === 'daily' && (
+        <div className="bg-white border border-emerald-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-emerald-700 shrink-0" />
+              <div>
+                <p className="text-xs font-bold text-slate-900">
+                  Kikumbusho cha Siku Zote Zilizokosa ({formatDisplayDateFromIso(cumulativeCompliance.startDateKey)} – {formatDisplayDateFromIso(cumulativeCompliance.endDateKey)}) · Ofisi Zilizokamilisha Zote: {cumulativeCompliance.completedOffices.length}/8
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  {cumulativeCompliance.pendingLeaders.length === 0
+                    ? 'Ofisi zote 8 zimeshajaza siku zote zinazotakiwa — hakuna anayesubiri kikumbusho.'
+                    : `Viongozi ${cumulativeCompliance.pendingLeaders.length} wana siku ambazo hawajawahi kujaza. Waliokamilisha siku zote wameondolewa moja kwa moja.`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAdminReminderPanel((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {showAdminReminderPanel
+                ? 'Funga Kituo cha Kikumbusho'
+                : 'Tuma Kikumbusho Group la Viongozi'}
+            </button>
+          </div>
+
+          {showAdminReminderPanel && (
+            <div className="space-y-3 pt-2 border-t border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setReminderMode('cumulative')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md ${
+                      reminderMode === 'cumulative'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Siku Zote Ambazo Hazijajazwa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReminderMode('single')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md ${
+                      reminderMode === 'single'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Kagua Siku Moja Pekee
+                  </button>
+                </div>
+
+                {reminderMode === 'single' && (
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                    Tarehe:
+                    <input
+                      type="date"
+                      value={reminderDateIso}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setReminderDateIso(val);
+                        if (val && val.length >= 7) {
+                          setMonthKey(val.slice(0, 7));
+                        }
+                      }}
+                      className="px-2.5 py-1 text-xs font-mono-tabular border border-slate-300 rounded-md bg-white"
+                    />
+                  </label>
+                )}
+
+                <span className="text-[11px] text-slate-500">
+                  {leadersGroupTarget.length > 0
+                    ? `Imeunganishwa: ${leadersGroupTarget[0].label}`
+                    : 'Admin & Nembo Kuu -> Magroup ya WhatsApp kuweka link ya Group la Viongozi'}
+                </span>
+              </div>
+
+              {reminderMode === 'cumulative' ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3 space-y-1.5">
+                    <p className="font-bold text-emerald-950">
+                      Wamekamilisha Siku Zote ({cumulativeCompliance.completedOffices.length}/8 — Hawaombwi Tena)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {cumulativeCompliance.completedOffices.length === 0 ? (
+                        <span className="text-[11px] text-slate-500">
+                          Bado hakuna ofisi iliyojaza siku zote mfululizo.
+                        </span>
+                      ) : (
+                        cumulativeCompliance.completedOffices.map((o) => (
+                          <span
+                            key={o.id}
+                            className="px-2 py-0.5 text-[11px] font-medium bg-white border border-emerald-200 text-emerald-900 rounded"
+                          >
+                            {o.shortName}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-3 space-y-1.5">
+                    <p className="font-bold text-amber-950">
+                      Waliokosa Siku Za Nyuma ({cumulativeCompliance.pendingLeaders.length} Viongozi)
+                    </p>
+                    <div className="space-y-1 max-h-40 overflow-y-auto">
+                      {cumulativeCompliance.pendingLeaders.length === 0 ? (
+                        <span className="text-[11px] text-emerald-800 font-semibold">
+                          Viongozi wote wamekamilisha siku zote!
+                        </span>
+                      ) : (
+                        cumulativeCompliance.pendingLeaders.map((item) => (
+                          <div
+                            key={item.leader.id}
+                            className="px-2 py-1 text-[11px] bg-white border border-amber-200 text-amber-950 rounded flex items-center justify-between gap-2"
+                          >
+                            <span className="font-semibold truncate">{item.leader.fullName}</span>
+                            <span className="font-mono-tabular text-red-700 shrink-0">
+                              Siku {item.missingCount}:{' '}
+                              {item.missingDates
+                                .slice(0, 3)
+                                .map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
+                                .join(', ')}
+                              {item.missingDates.length > 3
+                                ? ` +${item.missingDates.length - 3}`
+                                : ''}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3 space-y-1.5">
+                    <p className="font-bold text-emerald-950">
+                      Wamekamilisha ({dailyCompliance.completedOffices.length}/8 — Hawaombwi Tena)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {dailyCompliance.completedOffices.length === 0 ? (
+                        <span className="text-[11px] text-slate-500">Hakuna ofisi iliyorekodi tarehe hii.</span>
+                      ) : (
+                        dailyCompliance.completedOffices.map((o) => (
+                          <span
+                            key={o.id}
+                            className="px-2 py-0.5 text-[11px] font-medium bg-white border border-emerald-200 text-emerald-900 rounded"
+                          >
+                            {o.shortName}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-3 space-y-1.5">
+                    <p className="font-bold text-amber-950">
+                      Bado Hawajarekodi ({dailyCompliance.pendingLeaders.length} Viongozi)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {dailyCompliance.pendingLeaders.length === 0 ? (
+                        <span className="text-[11px] text-emerald-800 font-semibold">
+                          Wote wamekamilisha!
+                        </span>
+                      ) : (
+                        dailyCompliance.pendingLeaders.map((l) => (
+                          <span
+                            key={l.id}
+                            className="px-2 py-0.5 text-[11px] font-medium bg-white border border-amber-200 text-amber-950 rounded"
+                          >
+                            {l.fullName}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <LeadersGroupDispatchPanel
+                compact
+                heading={
+                  reminderMode === 'cumulative'
+                    ? `Kikumbusho cha Siku Zote Zilizokosa (${formatDisplayDateFromIso(cumulativeCompliance.startDateKey)} – ${formatDisplayDateFromIso(cumulativeCompliance.endDateKey)})`
+                    : `Tuma Kikumbusho · ${dailyCompliance.displayDate}`
+                }
+                subheading="Kila kiongozi ambaye ofisi yake haijajaza siku zilizopita anaorodheshwa na tarehe alizokosa; waliokamilisha wameondolewa moja kwa moja."
+                defaultMessage={activeReminderMessage}
+                targetGroups={leadersGroupTarget}
+                onAfterAction={(msg) => setFeedback(msg)}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -1110,6 +1499,7 @@ export const MonthlyReportsView: React.FC = () => {
                 <input
                   type="date"
                   value={dateKey}
+                  max={!isAdmin ? effectiveRecordCutoffDateKey : undefined}
                   disabled={isLockedForLeader}
                   onChange={(e) => setDateKey(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg disabled:bg-slate-50"
@@ -1344,16 +1734,18 @@ export const MonthlyReportsView: React.FC = () => {
                 disabled={
                   submittingReport ||
                   activeReportRows.length === 0 ||
-                  isLockedForLeader
+                  isSubmissionLockedForLeader
                 }
                 onClick={() => void handleSubmitMonthlyReport()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-40"
               >
-                {isLockedForLeader ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
-                {isLockedForLeader
+                {isSubmissionLockedForLeader ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                {isSubmissionLockedForLeader
                   ? currentOfficeSubmission?.status === 'merged'
                     ? 'Imeshaunganishwa (Merged)'
-                    : 'Imeshawasilishwa (Imefungwa)'
+                    : isDeadlineExpired
+                      ? 'Muda wa Kutuma Umefungwa'
+                      : 'Imeshawasilishwa (Imefungwa)'
                   : submittingReport
                     ? 'Inatuma...'
                     : isAdmin && currentOfficeSubmission
@@ -1444,7 +1836,177 @@ export const MonthlyReportsView: React.FC = () => {
 
       {activeTab === 'merge' && isAdmin && (
         <div className="space-y-6">
-          {/* Admin Monthly Deadline & Sequential Tracking Start Configuration */}
+          {/* Daily Compliance & Automated Defaulter-Only Multi-Day Reminder Center */}
+          <div className="bg-white border border-emerald-200 rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-emerald-700" />
+                  Ufuatiliaji wa Kumbukumbu za Siku Zote &amp; Kikumbusho Kwenye Group la Viongozi
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Mfumo hukagua siku zote zisizojazwa tangu tarehe ya kuanza ({formatDisplayDateFromIso(cumulativeCompliance.startDateKey)}) hadi leo/tarehe ya mwisho. Kiongozi akishajaza siku zote jina lake huondoka moja kwa moja.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setReminderMode('cumulative')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md ${
+                      reminderMode === 'cumulative'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Siku Zote Zilizokosa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReminderMode('single')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md ${
+                      reminderMode === 'single'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Siku Moja
+                  </button>
+                </div>
+                {reminderMode === 'single' && (
+                  <input
+                    type="date"
+                    value={reminderDateIso}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setReminderDateIso(val);
+                      if (val && val.length >= 7) {
+                        setMonthKey(val.slice(0, 7));
+                      }
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-300 rounded-lg bg-white"
+                  />
+                )}
+              </div>
+            </div>
+
+            {reminderMode === 'cumulative' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3 space-y-1.5">
+                  <p className="font-bold text-emerald-950">
+                    Waliokamilisha Siku Zote ({cumulativeCompliance.completedOffices.length}/8 Ofisi · Wameondolewa)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {cumulativeCompliance.completedOffices.length === 0 ? (
+                      <span className="text-[11px] text-slate-500">Bado hakuna ofisi iliyokamilisha siku zote mfululizo.</span>
+                    ) : (
+                      cumulativeCompliance.completedOffices.map((o) => (
+                        <span
+                          key={o.id}
+                          className="px-2 py-0.5 text-[11px] font-medium bg-white border border-emerald-200 text-emerald-900 rounded"
+                        >
+                          {o.shortName}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-3 space-y-1.5">
+                  <p className="font-bold text-amber-950">
+                    Waliokosa Siku Za Nyuma ({cumulativeCompliance.pendingLeaders.length} Viongozi)
+                  </p>
+                  <div className="space-y-1 max-h-44 overflow-y-auto">
+                    {cumulativeCompliance.pendingLeaders.length === 0 ? (
+                      <span className="text-[11px] text-emerald-800 font-semibold">
+                        Wote wamekamilisha siku zote!
+                      </span>
+                    ) : (
+                      cumulativeCompliance.pendingLeaders.map((item) => (
+                        <div
+                          key={item.leader.id}
+                          className="px-2 py-1 text-[11px] bg-white border border-amber-200 text-amber-950 rounded flex items-center justify-between gap-2"
+                        >
+                          <span className="font-semibold truncate">{item.leader.fullName}</span>
+                          <span className="font-mono-tabular text-red-700 shrink-0">
+                            Siku {item.missingCount}:{' '}
+                            {item.missingDates
+                              .slice(0, 4)
+                              .map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
+                              .join(', ')}
+                            {item.missingDates.length > 4
+                              ? ` +${item.missingDates.length - 4}`
+                              : ''}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3 space-y-1.5">
+                  <p className="font-bold text-emerald-950">
+                    Waliokamilisha ({dailyCompliance.completedOffices.length}/8 Ofisi · Wameondolewa)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {dailyCompliance.completedOffices.length === 0 ? (
+                      <span className="text-[11px] text-slate-500">Bado hakuna ofisi iliyorekodi tarehe hii.</span>
+                    ) : (
+                      dailyCompliance.completedOffices.map((o) => (
+                        <span
+                          key={o.id}
+                          className="px-2 py-0.5 text-[11px] font-medium bg-white border border-emerald-200 text-emerald-900 rounded"
+                        >
+                          {o.shortName}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-3 space-y-1.5">
+                  <p className="font-bold text-amber-950">
+                    Wanaohitaji Kikumbusho ({dailyCompliance.pendingLeaders.length} Viongozi)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {dailyCompliance.pendingLeaders.length === 0 ? (
+                      <span className="text-[11px] text-emerald-800 font-semibold">
+                        Wote wamekamilisha tarehe hii!
+                      </span>
+                    ) : (
+                      dailyCompliance.pendingLeaders.map((l) => (
+                        <span
+                          key={l.id}
+                          className="px-2 py-0.5 text-[11px] font-medium bg-white border border-amber-200 text-amber-950 rounded"
+                        >
+                          {l.fullName}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <LeadersGroupDispatchPanel
+              compact
+              heading={
+                reminderMode === 'cumulative'
+                  ? `Kikumbusho cha Siku Zote Zilizokosa (${formatDisplayDateFromIso(cumulativeCompliance.startDateKey)} – ${formatDisplayDateFromIso(cumulativeCompliance.endDateKey)})`
+                  : `Kikumbusho cha Ripoti (${dailyCompliance.displayDate})`
+              }
+              subheading={
+                leadersGroupTarget.length > 0
+                  ? `Tayari kutumwa kwenda ${leadersGroupTarget[0].label}.`
+                  : 'Kidokezo: Weka link ya Group la Viongozi kwenye Admin & Nembo Kuu -> Magroup ya WhatsApp ili kitufe cha "Fungua Group la Viongozi" kionekane hapa.'
+              }
+              defaultMessage={activeReminderMessage}
+              targetGroups={leadersGroupTarget}
+              onAfterAction={(msg) => setFeedback(msg)}
+            />
+          </div>
+
+          {/* Admin Uniform Monthly Cutoff & Submission Schedule Configuration */}
           <form
             onSubmit={handleSaveReportSettings}
             className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
@@ -1453,18 +2015,26 @@ export const MonthlyReportsView: React.FC = () => {
               <div>
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Clock className="w-4 h-4 text-blue-900" />
-                  Udhibiti wa Tarehe ya Kuanza &amp; Deadline ({monthLabelSw})
+                  Udhibiti wa Usawa wa Kurekodi &amp; Muda wa Mwisho ({monthLabelSw})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Viongozi watalazimika kujaza kila siku kwa mtiririko kuanzia tarehe ya kuanza, na watafungwa pindi deadline ikifika au ukifunga mwezi.
+                  Chagua tarehe ya kuanza, muda wa mwisho wa kujaza kumbukumbu za siku (kawaida Tarehe 24 Saa 6:00 Mchana), na muda wa mwisho wa kutuma ripoti kwa Katibu Mkuu (Tarehe 24 Saa 8:00 Mchana) ili ofisi zote ziwe na usawa.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={handleApplyOfficial24thSchedule}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
+              >
+                <CalendarCheck2 className="w-3.5 h-3.5" />
+                Weka Ratiba Rasmi (Tarehe 24 · Saa 6 &amp; Saa 8)
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tarehe ya Kuanza Kufuatilia Siku
+                  Tarehe ya Kuanza Kurekodi
                 </label>
                 <input
                   type="date"
@@ -1475,7 +2045,18 @@ export const MonthlyReportsView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Deadline ya Kuwasilisha Ripoti
+                  Mwisho wa Kujaza Kumbukumbu za Siku (Saa 6 Mchana)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={recordDeadlineInput}
+                  onChange={(e) => setRecordDeadlineInput(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mwisho wa Kutuma Ripoti kwa Katibu Mkuu (Saa 8 Mchana)
                 </label>
                 <input
                   type="datetime-local"
@@ -1484,24 +2065,25 @@ export const MonthlyReportsView: React.FC = () => {
                   className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={forceClosedInput}
-                    onChange={(e) => setForceClosedInput(e.target.checked)}
-                  />
-                  Funga Mwezi Moja kwa Moja
-                </label>
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  {savingSettings ? 'Inahifadhi...' : 'Hifadhi Mipangilio'}
-                </button>
-              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={forceClosedInput}
+                  onChange={(e) => setForceClosedInput(e.target.checked)}
+                />
+                Funga Mwezi Moja kwa Moja (Zima kurekodi &amp; kutuma)
+              </label>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingSettings ? 'Inahifadhi...' : 'Hifadhi Mipangilio ya Usawa'}
+              </button>
             </div>
           </form>
 
