@@ -150,4 +150,11 @@ export const DIRTY_DOZEN_CASES = [
     recordDeadlineExpired: true,
     expected: 'PERMISSION_DENIED',
   },
+  {
+    name: '23. Force-Closed Month Submission Attempt on monthlyReports',
+    collection: 'monthlyReports/2026-12__elimu_uvumbuzi',
+    operation: 'create',
+    isForceClosed: true,
+    expected: 'PERMISSION_DENIED',
+  },
 ];

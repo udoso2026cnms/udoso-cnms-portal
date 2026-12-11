@@ -99,8 +99,10 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
   const [audioHands, setAudioHands] = useState<AudioHandDoc[]>([]);
 
   const broadcasterRef = useRef<PresenterAudioBroadcaster | null>(null);
+  const audioStartedByClickRef = useRef(false);
   const [audioConnectedCount, setAudioConnectedCount] = useState(0);
   const [audioBusy, setAudioBusy] = useState(false);
+  const [audioNeedsUnlock, setAudioNeedsUnlock] = useState(false);
 
   const [themeId, setThemeId] = useState<PresentationThemeId>('navy');
   const [transitionEffect, setTransitionEffect] =
@@ -231,11 +233,39 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
     };
   }, [meeting.id]);
 
-  // Listen to incoming WebRTC audio offers ONLY while presenter's audio session is active
+  // Attach & keep PresenterAudioBroadcaster synchronized whenever live audio session is active
   useEffect(() => {
     if (!presState?.audioSessionActive || !presState?.isLive) {
+      if (broadcasterRef.current) {
+        broadcasterRef.current.stop();
+        broadcasterRef.current = null;
+      }
+      audioStartedByClickRef.current = false;
+      setAudioNeedsUnlock(false);
+      setAudioConnectedCount(0);
       return;
     }
+
+    if (!broadcasterRef.current) {
+      const passiveBroadcaster = new PresenterAudioBroadcaster((cnt) =>
+        setAudioConnectedCount(cnt),
+      );
+      broadcasterRef.current = passiveBroadcaster;
+      void passiveBroadcaster
+        .start(
+          presState.audioSessionEpoch || 1,
+          false,
+          meeting.id,
+          presState.approvedSpeakerId || '',
+        )
+        .then(() => {
+          if (!audioStartedByClickRef.current) {
+            setAudioNeedsUnlock(true);
+          }
+        })
+        .catch(() => {});
+    }
+
     const unsubPeers = onSnapshot(
       collection(db, 'meetings', meeting.id, 'audioPeers'),
       (snap) => {
@@ -249,9 +279,15 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
       () => {},
     );
     return () => unsubPeers();
-  }, [meeting.id, presState?.audioSessionActive, presState?.isLive]);
+  }, [
+    meeting.id,
+    presState?.audioSessionActive,
+    presState?.isLive,
+    presState?.audioSessionEpoch,
+    presState?.approvedSpeakerId,
+  ]);
 
-  // Sync approvedSpeakerId directly into active WebAudio mixer
+  // Sync approvedSpeakerId directly into active WebAudio/WS mixer
   useEffect(() => {
     broadcasterRef.current?.setApprovedSpeaker(presState?.approvedSpeakerId || '');
   }, [presState?.approvedSpeakerId]);
@@ -1061,6 +1097,8 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
       if (presState?.audioSessionActive) {
         broadcasterRef.current?.stop();
         broadcasterRef.current = null;
+        audioStartedByClickRef.current = false;
+        setAudioNeedsUnlock(false);
         await updateLiveControl({
           audioSessionActive: false,
           presenterMicOn: false,
@@ -1071,27 +1109,25 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
       } else {
         const nextEpoch = (presState?.audioSessionEpoch || 0) + 1;
         const broadcaster = new PresenterAudioBroadcaster((cnt) => setAudioConnectedCount(cnt));
-        let micStarted = false;
-        try {
-          await broadcaster.start(nextEpoch, true);
-          micStarted = true;
-        } catch {
-          await broadcaster.start(nextEpoch, false);
-          micStarted = false;
-        }
+        const res = await broadcaster.start(nextEpoch, true, meeting.id, '');
         broadcasterRef.current = broadcaster;
+        audioStartedByClickRef.current = true;
+        setAudioNeedsUnlock(false);
         await updateLiveControl({
           isLive: true,
           audioSessionActive: true,
-          presenterMicOn: micStarted,
+          presenterMicOn: res.micActive,
           approvedSpeakerId: '',
           approvedSpeakerName: '',
           audioSessionEpoch: nextEpoch,
         });
+        if (!res.micActive && res.micError) {
+          setErrorMsg(res.micError);
+        }
         setStatusMsg(
-          micStarted
+          res.micActive
             ? 'Sauti ya kikao imewashwa — wajumbe wanaweza kukusikia wakijiunga.'
-            : 'Sauti ya kikao imewashwa (Maiki yako bado imezimwa — ruhusu microphone kwenye kivinjari).',
+            : 'Sauti ya kikao imewashwa (Bofya "Washa Maiki Yangu" na uruhusu kipaza sauti kwenye kivinjari).',
         );
       }
     } catch (err) {
@@ -1101,12 +1137,59 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
     }
   };
 
+  const handleUnlockPresenterAudio = async () => {
+    if (!presState?.audioSessionActive) return;
+    setErrorMsg(null);
+    try {
+      if (!broadcasterRef.current) {
+        const broadcaster = new PresenterAudioBroadcaster((cnt) => setAudioConnectedCount(cnt));
+        await broadcaster.start(
+          presState.audioSessionEpoch || 1,
+          false,
+          meeting.id,
+          presState.approvedSpeakerId || '',
+        );
+        broadcasterRef.current = broadcaster;
+      } else {
+        await broadcasterRef.current.unlockPlayback();
+      }
+      audioStartedByClickRef.current = true;
+      setAudioNeedsUnlock(false);
+      setStatusMsg('Spika na mfumo wa sauti wa mwasilishaji umeunganishwa kikamilifu.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Imeshindwa kuunganisha spika.');
+    }
+  };
+
   const handleTogglePresenterMic = async () => {
-    if (!presState?.audioSessionActive || !broadcasterRef.current) return;
+    if (!presState?.audioSessionActive) return;
     const nextMic = !presState.presenterMicOn;
     setErrorMsg(null);
     try {
+      if (!broadcasterRef.current) {
+        const broadcaster = new PresenterAudioBroadcaster((cnt) => setAudioConnectedCount(cnt));
+        const res = await broadcaster.start(
+          presState.audioSessionEpoch || 1,
+          nextMic,
+          meeting.id,
+          presState.approvedSpeakerId || '',
+        );
+        broadcasterRef.current = broadcaster;
+        audioStartedByClickRef.current = true;
+        setAudioNeedsUnlock(false);
+        await updateLiveControl({ presenterMicOn: res.micActive });
+        if (!res.micActive && res.micError) {
+          setErrorMsg(res.micError);
+        } else {
+          setStatusMsg(res.micActive ? 'Maiki yako iko hewani.' : 'Maiki yako imezimwa (Mute).');
+        }
+        return;
+      }
+
+      await broadcasterRef.current.unlockPlayback();
       await broadcasterRef.current.setPresenterMic(nextMic);
+      audioStartedByClickRef.current = true;
+      setAudioNeedsUnlock(false);
       await updateLiveControl({ presenterMicOn: nextMic });
       setStatusMsg(nextMic ? 'Maiki yako iko hewani.' : 'Maiki yako imezimwa (Mute).');
     } catch (err) {
@@ -1122,7 +1205,21 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
     if (!presState?.audioSessionActive) return;
     setErrorMsg(null);
     try {
-      broadcasterRef.current?.setApprovedSpeaker(hand.viewerId);
+      if (!broadcasterRef.current) {
+        const broadcaster = new PresenterAudioBroadcaster((cnt) => setAudioConnectedCount(cnt));
+        await broadcaster.start(
+          presState.audioSessionEpoch || 1,
+          false,
+          meeting.id,
+          hand.viewerId,
+        );
+        broadcasterRef.current = broadcaster;
+      } else {
+        broadcasterRef.current.setApprovedSpeaker(hand.viewerId);
+        await broadcasterRef.current.unlockPlayback();
+      }
+      audioStartedByClickRef.current = true;
+      setAudioNeedsUnlock(false);
       await updateLiveControl({
         approvedSpeakerId: hand.viewerId,
         approvedSpeakerName: hand.viewerName,
@@ -1541,6 +1638,17 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
                       Maiki Yangu: IMEZIMWA
                     </>
                   )}
+                </button>
+              )}
+
+              {presState?.audioSessionActive && audioNeedsUnlock && (
+                <button
+                  type="button"
+                  onClick={() => void handleUnlockPresenterAudio()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-bold bg-amber-400 text-slate-950 rounded-lg animate-pulse"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Fungua Spika ya Kifaa Hiki
                 </button>
               )}
 
@@ -2432,6 +2540,21 @@ export const LivePresentationStudio: React.FC<LivePresentationStudioProps> = ({ 
 
         {presState?.audioSessionActive && (
           <div className="space-y-3">
+            {audioNeedsUnlock && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-blue-50 border border-blue-300 rounded-lg px-4 py-2.5 text-xs">
+                <span className="font-semibold text-blue-950">
+                  Sauti ya kikao iliwashwa awali. Bofya kitufe hiki kuwasha spika kwenye kivinjari chako ili usikie wachangiaji.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleUnlockPresenterAudio()}
+                  className="px-3.5 py-1.5 font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-md"
+                >
+                  Fungua Spika Sasa
+                </button>
+              </div>
+            )}
+
             {presState.approvedSpeakerId && (
               <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-300 rounded-lg px-4 py-2.5 text-xs">
                 <span className="font-semibold text-amber-950">

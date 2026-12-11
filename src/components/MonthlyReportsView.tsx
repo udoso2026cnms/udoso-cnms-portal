@@ -85,6 +85,19 @@ function getTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
+function formatLateDurationSw(minutes: number): string {
+  if (minutes <= 0) return 'muda mfupi';
+  const days = Math.floor(minutes / (60 * 24));
+  const remAfterDays = minutes % (60 * 24);
+  const hours = Math.floor(remAfterDays / 60);
+  const mins = remAfterDays % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`siku ${days}`);
+  if (hours > 0) parts.push(`saa ${hours}`);
+  if (mins > 0 && days === 0) parts.push(`dakika ${mins}`);
+  return parts.join(', ') || 'dakika 1';
+}
+
 export const MonthlyReportsView: React.FC = () => {
   const {
     firebaseUser,
@@ -133,6 +146,8 @@ export const MonthlyReportsView: React.FC = () => {
   const [deadlineInput, setDeadlineInput] = useState<string>('');
   const [forceClosedInput, setForceClosedInput] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
+  const [showScheduleEditorInDaily, setShowScheduleEditorInDaily] = useState<boolean>(false);
+  const [reportFilter, setReportFilter] = useState<'all' | 'on_time' | 'late' | 'not_submitted'>('all');
 
   // Katibu Mkuu Mtendaji silent post-merge editing & full-table replace state
   const [editingMergedOfficeId, setEditingMergedOfficeId] = useState<OfficeId | null>(null);
@@ -351,29 +366,42 @@ export const MonthlyReportsView: React.FC = () => {
     return defaultSchedule.recordDeadlineIso.slice(0, 10);
   }, [effectiveRecordDeadlineIso, monthKey, defaultSchedule.recordDeadlineIso]);
 
+  const isForceClosed = Boolean(reportSettings?.isForceClosed);
+
+  const deadlineMs = useMemo(
+    () => new Date(effectiveDeadlineIso).getTime(),
+    [effectiveDeadlineIso],
+  );
+
   const isDeadlineExpired = useMemo(() => {
-    if (reportSettings?.isForceClosed) return true;
-    const ms = new Date(effectiveDeadlineIso).getTime();
-    return !Number.isNaN(ms) && Date.now() > ms;
-  }, [reportSettings?.isForceClosed, effectiveDeadlineIso]);
+    if (isForceClosed) return true;
+    return !Number.isNaN(deadlineMs) && Date.now() > deadlineMs;
+  }, [isForceClosed, deadlineMs]);
 
   const isRecordDeadlineExpired = useMemo(() => {
-    if (isDeadlineExpired) return true;
+    if (isForceClosed) return true;
     const ms = new Date(effectiveRecordDeadlineIso).getTime();
     return !Number.isNaN(ms) && Date.now() > ms;
-  }, [isDeadlineExpired, effectiveRecordDeadlineIso]);
+  }, [isForceClosed, effectiveRecordDeadlineIso]);
 
+  const lateMinutesNow = useMemo(() => {
+    if (Number.isNaN(deadlineMs) || Date.now() <= deadlineMs) return 0;
+    return Math.max(1, Math.round((Date.now() - deadlineMs) / 60000));
+  }, [deadlineMs]);
+
+  // Late submissions are delivered to Katibu Mkuu with automatic warning unless month is force-closed
   const isSubmissionLockedForLeader =
     !isAdmin &&
     (currentOfficeSubmission?.status === 'submitted' ||
       currentOfficeSubmission?.status === 'merged' ||
-      isDeadlineExpired);
+      isForceClosed);
 
   const isLockedForLeader =
     !isAdmin &&
     (currentOfficeSubmission?.status === 'submitted' ||
       currentOfficeSubmission?.status === 'merged' ||
-      isRecordDeadlineExpired);
+      isRecordDeadlineExpired ||
+      isForceClosed);
 
   const portalUrl = useMemo(
     () => resolvePublicPortalBaseUrl(branding.publicPortalUrl),
@@ -660,8 +688,8 @@ export const MonthlyReportsView: React.FC = () => {
     if (!firebaseUser || !userAccount || !currentOffice) return;
     if (isSubmissionLockedForLeader) {
       setErrorMsg(
-        isDeadlineExpired
-          ? `Muda wa kuwasilisha ripoti kwa Katibu Mkuu Mtendaji (${formatSwahiliDateTimeLabel(effectiveDeadlineIso)}) umefungwa.`
+        isForceClosed
+          ? `Mwezi huu (${monthLabelSw}) umefungwa moja kwa moja na Katibu Mkuu Mtendaji.`
           : 'Ripoti hii imeshawasilishwa kwa Katibu Mkuu Mtendaji na imefungwa.',
       );
       return;
@@ -681,6 +709,17 @@ export const MonthlyReportsView: React.FC = () => {
       emailBindings,
     );
 
+    const nowMs = Date.now();
+    const isLateSubmission = !Number.isNaN(deadlineMs) && nowMs > deadlineMs;
+    const lateByMinutes = isLateSubmission
+      ? Math.max(1, Math.round((nowMs - deadlineMs) / 60000))
+      : 0;
+    const submittedOnTime = !isLateSubmission;
+    const submittedAtIso = new Date(nowMs).toISOString();
+    const submissionWarning = isLateSubmission
+      ? `ONYO LA KUCHELEWESHA RIPOTI: ${currentOffice.shortName} imewasilisha ripoti ya ${monthLabelSw} nje ya muda uliowekwa na Katibu Mkuu Mtendaji (${formatSwahiliDateTimeLabel(effectiveDeadlineIso)}) kwa kuchelewa ${formatLateDurationSw(lateByMinutes)}.`
+      : '';
+
     const payload = {
       id: reportId,
       monthKey,
@@ -695,6 +734,10 @@ export const MonthlyReportsView: React.FC = () => {
       submittedByUid: firebaseUser.uid,
       submittedByEmail: userAccount.emailLower,
       submittedByName: userAccount.fullName,
+      submittedOnTime,
+      lateByMinutes,
+      submissionWarning,
+      submittedAtIso,
       allowedEmails,
       updatedAt: serverTimestamp(),
     };
@@ -709,7 +752,9 @@ export const MonthlyReportsView: React.FC = () => {
         });
       }
       setFeedback(
-        `Ripoti ya ${currentOffice.shortName} kwa mwezi ${monthLabelSw} imetumwa kikamilifu kwa Katibu Mkuu Mtendaji. Haiwezi kuhaririwa tena.`,
+        isLateSubmission
+          ? `${submissionWarning} Ripoti imefika kwa Katibu Mkuu Mtendaji ikiwa na alama ya kuchelewa.`
+          : `Ripoti ya ${currentOffice.shortName} kwa mwezi ${monthLabelSw} imetumwa ndani ya muda kwa Katibu Mkuu Mtendaji. Haiwezi kuhaririwa tena.`,
       );
     } catch (err) {
       console.error('Failed submitting monthly report:', err);
@@ -908,6 +953,10 @@ export const MonthlyReportsView: React.FC = () => {
           submittedByUid: firebaseUser.uid,
           submittedByEmail: userAccount.emailLower,
           submittedByName: userAccount.fullName,
+          submittedOnTime: true,
+          lateByMinutes: 0,
+          submissionWarning: '',
+          submittedAtIso: new Date().toISOString(),
           allowedEmails: officeMemberEmails,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1171,25 +1220,26 @@ export const MonthlyReportsView: React.FC = () => {
         <div className="flex items-start gap-2.5 text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
           <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <span>
-            {isDeadlineExpired ? (
+            {isForceClosed ? (
               <>
-                Muda wa kujaza kumbukumbu na kuwasilisha ripoti ya mwezi{' '}
-                <span className="font-semibold">{monthLabelSw}</span> umefungwa na Katibu Mkuu Mtendaji.
+                Mwezi wa <span className="font-semibold">{monthLabelSw}</span> umefungwa moja kwa moja na Katibu Mkuu Mtendaji.
               </>
-            ) : isRecordDeadlineExpired ? (
-              <>
-                Muda wa kujaza kumbukumbu za kila siku ({formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}) umefungwa kwa ofisi zote.{' '}
-                {!isSubmissionLockedForLeader && (
-                  <span className="font-semibold text-blue-900">
-                    Bado unaweza kuwasilisha ripoti yako kwenye Tab 2 kabla ya{' '}
-                    {formatSwahiliDateTimeLabel(effectiveDeadlineIso)}.
-                  </span>
-                )}
-              </>
-            ) : (
+            ) : currentOfficeSubmission?.status === 'submitted' ||
+              currentOfficeSubmission?.status === 'merged' ? (
               <>
                 Ripoti ya <span className="font-semibold">{currentOffice?.shortName}</span> kwa mwezi{' '}
                 <span className="font-semibold">{monthLabelSw}</span> imeshawasilishwa kwa Katibu Mkuu Mtendaji. Imefungwa dhidi ya mabadiliko ili kulinda uadilifu wa kumbukumbu.
+              </>
+            ) : (
+              <>
+                Muda wa kujaza kumbukumbu za kila siku ({formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}) umepita kwa ofisi zote.{' '}
+                {!isSubmissionLockedForLeader && (
+                  <span className="font-semibold text-blue-900">
+                    {isDeadlineExpired
+                      ? 'Bado unaweza kuwasilisha ripoti yako kwenye Tab 2 (itapokelewa na Katibu Mkuu ikiwa na Onyo la Kuchelewa).'
+                      : `Bado unaweza kuwasilisha ripoti yako kwenye Tab 2 kabla ya ${formatSwahiliDateTimeLabel(effectiveDeadlineIso)}.`}
+                  </span>
+                )}
               </>
             )}
           </span>
@@ -1234,25 +1284,156 @@ export const MonthlyReportsView: React.FC = () => {
         </div>
       )}
 
-      {!isDeadlineExpired && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-blue-950 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-blue-800 shrink-0" />
-            <span>
-              Ratiba Rasmi ({monthLabelSw}): Mwisho wa Kujaza Siku:{' '}
-              <span className="font-mono-tabular font-bold">
-                {formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}
-              </span>
-              {' · '}Mwisho wa Kutuma Ripoti:{' '}
-              <span className="font-mono-tabular font-bold">
-                {formatSwahiliDateTimeLabel(effectiveDeadlineIso)}
-              </span>
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 text-xs rounded-lg px-4 py-2.5 border ${
+          isForceClosed
+            ? 'text-rose-950 bg-rose-50 border-rose-200'
+            : isDeadlineExpired
+              ? 'text-amber-950 bg-amber-50 border-amber-200'
+              : 'text-blue-950 bg-blue-50 border-blue-200'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <Clock
+            className={`w-4 h-4 shrink-0 ${
+              isForceClosed
+                ? 'text-rose-700'
+                : isDeadlineExpired
+                  ? 'text-amber-700'
+                  : 'text-blue-800'
+            }`}
+          />
+          <span>
+            Ratiba Rasmi ({monthLabelSw}): Mwisho wa Kujaza Matukio:{' '}
+            <span className="font-mono-tabular font-bold">
+              {formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}
             </span>
-          </div>
-          <span className="text-[11px] text-blue-800 font-medium">
-            Muda wa usawa kwa ofisi zote 8
+            {' · '}Mwisho wa Kutuma Ripoti:{' '}
+            <span className="font-mono-tabular font-bold">
+              {formatSwahiliDateTimeLabel(effectiveDeadlineIso)}
+            </span>
+            {isDeadlineExpired && !isForceClosed && (
+              <span className="ml-2 font-bold text-rose-800">
+                (Muda umepita — wanaochelewa watapewa onyo na ripoti itafika)
+              </span>
+            )}
           </span>
         </div>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (activeTab === 'merge') {
+                setShowScheduleEditorInDaily(false);
+              } else {
+                setShowScheduleEditorInDaily((v) => !v);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-white bg-blue-900 hover:bg-blue-950 rounded-md shrink-0"
+          >
+            <Pencil className="w-3 h-3" />
+            {activeTab === 'merge'
+              ? 'Hariri Ratiba Hapa Chini'
+              : showScheduleEditorInDaily
+                ? 'Funga Kuhariri Muda'
+                : 'Hariri Tarehe & Muda wa Mwisho'}
+          </button>
+        ) : (
+          <span className="text-[11px] font-medium opacity-80">
+            Muda wa usawa kwa ofisi zote 8
+          </span>
+        )}
+      </div>
+
+      {isAdmin && showScheduleEditorInDaily && activeTab !== 'merge' && (
+        <form
+          onSubmit={handleSaveReportSettings}
+          className="bg-white border-2 border-blue-200 rounded-xl p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-blue-900" />
+                Hariri Mwisho wa Kujaza Matukio &amp; Kutuma Ripoti ({monthLabelSw})
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Mabadiliko haya yanatumika kwa ofisi zote 8 kwa usawa. Yeyote atakayewasilisha baada ya muda wa kutuma ripoti atapewa onyo moja kwa moja kabla ripoti haijafika kwako.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleApplyOfficial24thSchedule}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
+            >
+              <CalendarCheck2 className="w-3.5 h-3.5" />
+              Weka Tarehe 24 (Saa 6 &amp; Saa 8)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Tarehe ya Kuanza Kurekodi
+              </label>
+              <input
+                type="date"
+                value={trackingStartInput}
+                onChange={(e) => setTrackingStartInput(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Mwisho wa Kujaza Matukio (Tarehe &amp; Muda)
+              </label>
+              <input
+                type="datetime-local"
+                value={recordDeadlineInput}
+                onChange={(e) => setRecordDeadlineInput(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Mwisho wa Kutuma Ripoti (Tarehe &amp; Muda)
+              </label>
+              <input
+                type="datetime-local"
+                value={deadlineInput}
+                onChange={(e) => setDeadlineInput(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={forceClosedInput}
+                onChange={(e) => setForceClosedInput(e.target.checked)}
+              />
+              Funga Mwezi Moja kwa Moja (Zima kurekodi &amp; kutuma hata kwa wanaochelewa)
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowScheduleEditorInDaily(false)}
+                className="px-3 py-2 text-xs font-medium text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50"
+              >
+                Funga
+              </button>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingSettings ? 'Inahifadhi...' : 'Hifadhi Tarehe & Muda'}
+              </button>
+            </div>
+          </div>
+        </form>
       )}
 
       {feedback && (
@@ -1696,18 +1877,80 @@ export const MonthlyReportsView: React.FC = () => {
 
       {activeTab === 'preview' && (
         <div className="space-y-4">
+          {!isForceClosed &&
+            isDeadlineExpired &&
+            !isSubmissionLockedForLeader &&
+            (!currentOfficeSubmission || currentOfficeSubmission.status === 'draft') && (
+              <div className="bg-rose-50 border border-rose-300 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-rose-950">
+                <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold">
+                    ONYO LA MFUMO — MUDA WA KUWASILISHA RIPOTI UMEPITA ({formatLateDurationSw(lateMinutesNow)})
+                  </p>
+                  <p>
+                    Muda rasmi wa kuwasilisha uliowekwa na Katibu Mkuu Mtendaji ulikuwa{' '}
+                    <span className="font-mono-tabular font-semibold">
+                      {formatSwahiliDateTimeLabel(effectiveDeadlineIso)}
+                    </span>
+                    . Bado unaweza kutuma ripoti yako sasa hivi — mfumo utakupa{' '}
+                    <span className="font-bold">Onyo la Kuchelewesha Ripoti</span> moja kwa moja na kuirekodi kwa Katibu Mkuu kama iliyowasilishwa nje ya muda.
+                  </p>
+                </div>
+              </div>
+            )}
+
+          {currentOfficeSubmission &&
+            (currentOfficeSubmission.status === 'submitted' ||
+              currentOfficeSubmission.status === 'merged') &&
+            (currentOfficeSubmission.submittedOnTime === false ||
+              Boolean(currentOfficeSubmission.submissionWarning)) && (
+              <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-amber-950">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold text-rose-900">
+                    {currentOfficeSubmission.submissionWarning ||
+                      'ONYO LA KUCHELEWESHA RIPOTI: Ripoti hii iliwasilishwa nje ya muda uliopangwa.'}
+                  </p>
+                  {currentOfficeSubmission.submittedAtIso && (
+                    <p className="text-[11px] text-amber-900 font-mono-tabular">
+                      Muda iliowasilishwa: {formatSwahiliDateTimeLabel(currentOfficeSubmission.submittedAtIso)}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-slate-600">
-              Hali ya uwasilishaji kwa Katibu Mkuu Mtendaji:{' '}
-              <span className="font-semibold text-slate-900">
-                {currentOfficeSubmission
-                  ? currentOfficeSubmission.status === 'merged'
-                    ? 'Imeshawasilishwa na Kuunganishwa (Merged)'
-                    : currentOfficeSubmission.status === 'submitted'
-                      ? 'Imetumwa kwa Katibu Mkuu Mtendaji (Imefungwa)'
-                      : 'Rasimu (Bado Haijawasilishwa)'
-                  : 'Bado Haijawasilishwa'}
-              </span>
+            <div className="text-xs text-slate-600 space-y-0.5">
+              <div>
+                Hali ya uwasilishaji kwa Katibu Mkuu Mtendaji:{' '}
+                <span className="font-semibold text-slate-900">
+                  {currentOfficeSubmission
+                    ? currentOfficeSubmission.status === 'merged'
+                      ? 'Imeshawasilishwa na Kuunganishwa (Merged)'
+                      : currentOfficeSubmission.status === 'submitted'
+                        ? 'Imetumwa kwa Katibu Mkuu Mtendaji (Imefungwa)'
+                        : 'Rasimu (Bado Haijawasilishwa)'
+                    : 'Bado Haijawasilishwa'}
+                </span>
+              </div>
+              {currentOfficeSubmission &&
+                (currentOfficeSubmission.status === 'submitted' ||
+                  currentOfficeSubmission.status === 'merged') && (
+                  <p
+                    className={`text-[11px] font-semibold ${
+                      currentOfficeSubmission.submittedOnTime === false
+                        ? 'text-rose-700'
+                        : 'text-emerald-700'
+                    }`}
+                  >
+                    {currentOfficeSubmission.submittedOnTime === false
+                      ? `Iliwasilishwa Nje ya Muda (Imechelewa ${formatLateDurationSw(
+                          currentOfficeSubmission.lateByMinutes || 0,
+                        )})`
+                      : 'Iliwasilishwa Ndani ya Muda'}
+                  </p>
+                )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1737,20 +1980,26 @@ export const MonthlyReportsView: React.FC = () => {
                   isSubmissionLockedForLeader
                 }
                 onClick={() => void handleSubmitMonthlyReport()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-40"
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg disabled:opacity-40 ${
+                  isDeadlineExpired && !isForceClosed && !isSubmissionLockedForLeader
+                    ? 'bg-rose-700 hover:bg-rose-800'
+                    : 'bg-blue-900 hover:bg-blue-950'
+                }`}
               >
                 {isSubmissionLockedForLeader ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
                 {isSubmissionLockedForLeader
                   ? currentOfficeSubmission?.status === 'merged'
                     ? 'Imeshaunganishwa (Merged)'
-                    : isDeadlineExpired
-                      ? 'Muda wa Kutuma Umefungwa'
+                    : isForceClosed
+                      ? 'Mwezi Umefungwa'
                       : 'Imeshawasilishwa (Imefungwa)'
                   : submittingReport
                     ? 'Inatuma...'
                     : isAdmin && currentOfficeSubmission
                       ? 'Sasisha & Tuma Tena kwa Katibu Mkuu'
-                      : 'Tuma Ripoti kwa Katibu Mkuu Mtendaji'}
+                      : isDeadlineExpired
+                        ? 'Tuma Ripoti (Nje ya Muda + Onyo)'
+                        : 'Tuma Ripoti kwa Katibu Mkuu Mtendaji'}
               </button>
             </div>
           </div>
@@ -2144,72 +2393,185 @@ export const MonthlyReportsView: React.FC = () => {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {offices.map((office) => {
-                const sub = monthlyReports.find((r) => r.officeId === office.id);
-                const isSubmitted = sub && (sub.status === 'submitted' || sub.status === 'merged');
-                const isPendingMerge = sub?.status === 'submitted';
-                const isMergedStatus = sub?.status === 'merged';
-                return (
-                  <div
-                    key={office.id}
-                    className={`p-3 rounded-lg border text-left space-y-2 ${
-                      isMergedStatus
-                        ? 'bg-emerald-50/70 border-emerald-200'
-                        : isPendingMerge
-                          ? 'bg-blue-50/70 border-blue-200'
-                          : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!sub) return;
-                        setPreviewOfficeId(office.id);
-                        setActiveTab('preview');
-                      }}
-                      disabled={!sub}
-                      className="w-full text-left disabled:cursor-default"
-                    >
-                      <p className="text-[11px] font-mono-tabular text-slate-500">
-                        #{office.order}
-                      </p>
-                      <p className="text-xs font-bold text-slate-900 truncate mt-0.5">
-                        {office.shortName}
-                      </p>
-                      <p className="text-[11px] mt-1 font-medium">
-                        {isMergedStatus ? (
-                          <span className="text-emerald-800">
-                            Imeunganishwa ({sub.rows.length} matukio) · Tazama
-                          </span>
-                        ) : isPendingMerge ? (
-                          <span className="text-blue-900">
-                            Imewasilishwa ({sub.rows.length}) · Inasubiri Merge
-                          </span>
-                        ) : isSubmitted ? (
-                          <span className="text-emerald-800">
-                            Imetumwa ({sub.rows.length} matukio)
-                          </span>
-                        ) : (
-                          <span className="text-slate-500">Bado haijawasilishwa</span>
-                        )}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPasteReplaceModalOfficeId(office.id);
-                        setPasteTableText('');
-                      }}
-                      className="w-full inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-900 bg-white border border-slate-300 rounded hover:bg-slate-50"
-                    >
-                      <Upload className="w-3 h-3" />
-                      Pandisha / Badilisha Jedwali
-                    </button>
+            {(() => {
+              const classifyOffice = (officeId: OfficeId) => {
+                const sub = monthlyReports.find((r) => r.officeId === officeId);
+                const isSubmitted =
+                  Boolean(sub) && (sub?.status === 'submitted' || sub?.status === 'merged');
+                if (!isSubmitted || !sub) return 'not_submitted' as const;
+                const isLate =
+                  sub.submittedOnTime === false || (sub.lateByMinutes ?? 0) > 0;
+                return isLate ? ('late' as const) : ('on_time' as const);
+              };
+
+              const onTimeCount = offices.filter((o) => classifyOffice(o.id) === 'on_time').length;
+              const lateCount = offices.filter((o) => classifyOffice(o.id) === 'late').length;
+              const notSubmittedCount = offices.filter(
+                (o) => classifyOffice(o.id) === 'not_submitted',
+              ).length;
+
+              const visibleOffices = offices.filter((o) => {
+                if (reportFilter === 'all') return true;
+                return classifyOffice(o.id) === reportFilter;
+              });
+
+              return (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+                      Chuja (Filter):
+                    </span>
+                    {[
+                      {
+                        id: 'all' as const,
+                        label: `Zote (${offices.length})`,
+                        activeCls: 'bg-slate-900 text-white border-slate-900',
+                        idleCls: 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50',
+                      },
+                      {
+                        id: 'on_time' as const,
+                        label: `Ndani ya Muda (${onTimeCount})`,
+                        activeCls: 'bg-emerald-700 text-white border-emerald-700',
+                        idleCls: 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100',
+                      },
+                      {
+                        id: 'late' as const,
+                        label: `Nje ya Muda / Waliochelewa (${lateCount})`,
+                        activeCls: 'bg-rose-700 text-white border-rose-700',
+                        idleCls: 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100',
+                      },
+                      {
+                        id: 'not_submitted' as const,
+                        label: `Bado Hawajatuma (${notSubmittedCount})`,
+                        activeCls: 'bg-amber-700 text-white border-amber-700',
+                        idleCls: 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100',
+                      },
+                    ].map((btn) => (
+                      <button
+                        key={btn.id}
+                        type="button"
+                        onClick={() => setReportFilter(btn.id)}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                          reportFilter === btn.id ? btn.activeCls : btn.idleCls
+                        }`}
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
                   </div>
-                );
-              })}
-            </div>
+
+                  {visibleOffices.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-lg">
+                      Hakuna sekretarieti/ofisi inayolingana na kichujio hiki kwa sasa.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {visibleOffices.map((office) => {
+                        const sub = monthlyReports.find((r) => r.officeId === office.id);
+                        const isSubmitted =
+                          sub && (sub.status === 'submitted' || sub.status === 'merged');
+                        const isPendingMerge = sub?.status === 'submitted';
+                        const isMergedStatus = sub?.status === 'merged';
+                        const isLate =
+                          isSubmitted &&
+                          (sub?.submittedOnTime === false || (sub?.lateByMinutes ?? 0) > 0);
+                        return (
+                          <div
+                            key={office.id}
+                            className={`p-3 rounded-lg border text-left space-y-2 ${
+                              isLate
+                                ? 'bg-rose-50/70 border-rose-300'
+                                : isMergedStatus
+                                  ? 'bg-emerald-50/70 border-emerald-200'
+                                  : isPendingMerge
+                                    ? 'bg-blue-50/70 border-blue-200'
+                                    : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!sub) return;
+                                setPreviewOfficeId(office.id);
+                                setActiveTab('preview');
+                              }}
+                              disabled={!sub}
+                              className="w-full text-left disabled:cursor-default space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[11px] font-mono-tabular text-slate-500">
+                                  #{office.order}
+                                </span>
+                                {isSubmitted ? (
+                                  <span
+                                    className={`px-1.5 py-0.5 text-[10px] font-bold rounded border ${
+                                      isLate
+                                        ? 'bg-rose-100 text-rose-900 border-rose-300'
+                                        : 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                    }`}
+                                  >
+                                    {isLate
+                                      ? `Nje ya Muda (+${formatLateDurationSw(
+                                          sub?.lateByMinutes || 1,
+                                        )})`
+                                      : 'Ndani ya Muda'}
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded border bg-white text-slate-600 border-slate-300">
+                                    Haijawasilishwa
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-bold text-slate-900 truncate">
+                                {office.shortName}
+                              </p>
+                              <p className="text-[11px] font-medium">
+                                {isMergedStatus ? (
+                                  <span className="text-emerald-800">
+                                    Imeunganishwa ({sub.rows.length} matukio) · Tazama
+                                  </span>
+                                ) : isPendingMerge ? (
+                                  <span className="text-blue-900">
+                                    Imewasilishwa ({sub.rows.length}) · Inasubiri Merge
+                                  </span>
+                                ) : isSubmitted ? (
+                                  <span className="text-emerald-800">
+                                    Imetumwa ({sub.rows.length} matukio)
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-500">Bado haijawasilishwa</span>
+                                )}
+                              </p>
+                              {isLate && sub?.submissionWarning && (
+                                <p className="text-[10px] text-rose-800 leading-snug line-clamp-2">
+                                  {sub.submissionWarning}
+                                </p>
+                              )}
+                              {isSubmitted && sub?.submittedAtIso && (
+                                <p className="text-[10px] font-mono-tabular text-slate-500">
+                                  Ilitumwa: {formatSwahiliDateTimeLabel(sub.submittedAtIso)}
+                                </p>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPasteReplaceModalOfficeId(office.id);
+                                setPasteTableText('');
+                              }}
+                              className="w-full inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-900 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                            >
+                              <Upload className="w-3 h-3" />
+                              Pandisha / Badilisha Jedwali
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {/* Merged Full Report Preview + Katibu Mkuu Silent Editor */}

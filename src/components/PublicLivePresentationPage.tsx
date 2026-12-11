@@ -204,17 +204,53 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
     setQaDraft('');
   }, [activeSlide?.id]);
 
-  // Audio session cleanup & presenter-revoked speaker protection
+  const joinedEpochRef = useRef<number | null>(null);
+
+  // Audio session cleanup, epoch resync & presenter-revoked speaker protection
   useEffect(() => {
     if (!state?.audioSessionActive || !state?.isLive) {
       audioListenerRef.current?.leave();
       audioListenerRef.current = null;
+      joinedEpochRef.current = null;
       setAudioStatus('idle');
       setSpeakerMicActive(false);
       setHandRaised(false);
       setAudioNotice(null);
+      return;
     }
-  }, [state?.audioSessionActive, state?.isLive]);
+    const currentEpoch = state.audioSessionEpoch || 1;
+    if (
+      joinedEpochRef.current !== null &&
+      joinedEpochRef.current !== currentEpoch &&
+      audioListenerRef.current &&
+      remoteAudioRef.current &&
+      viewerProfile
+    ) {
+      joinedEpochRef.current = currentEpoch;
+      void audioListenerRef.current.join({
+        meetingId,
+        officeId: state.officeId,
+        viewerId: viewerProfile.viewerId,
+        sessionEpoch: currentEpoch,
+        audioElement: remoteAudioRef.current,
+        onConnectionState: (st) => {
+          setAudioStatus(st);
+          if (st === 'failed') {
+            setAudioNotice(
+              'Mtandao umeshindwa kuunganisha sauti moja kwa moja. Bofya "Jiunge na Sauti" kujaribu tena.',
+            );
+          }
+        },
+      });
+    }
+  }, [
+    meetingId,
+    state?.audioSessionActive,
+    state?.isLive,
+    state?.audioSessionEpoch,
+    state?.officeId,
+    viewerProfile,
+  ]);
 
   const isApprovedSpeaker = Boolean(
     viewerProfile &&
@@ -414,18 +450,19 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
     }
   };
 
-  const handleJoinAudio = async () => {
-    if (!state?.audioSessionActive || !viewerProfile || !remoteAudioRef.current) return;
+  const handleJoinAudio = async (): Promise<boolean> => {
+    if (!state?.audioSessionActive || !viewerProfile || !remoteAudioRef.current) return false;
     setAudioNotice(null);
     if (!audioListenerRef.current) {
       audioListenerRef.current = new AudienceAudioListener();
     }
+    const epoch = state.audioSessionEpoch || 1;
     try {
-      await audioListenerRef.current.join({
+      const ok = await audioListenerRef.current.join({
         meetingId,
         officeId: state.officeId,
         viewerId: viewerProfile.viewerId,
-        sessionEpoch: state.audioSessionEpoch || 1,
+        sessionEpoch: epoch,
         audioElement: remoteAudioRef.current,
         onConnectionState: (st) => {
           setAudioStatus(st);
@@ -436,15 +473,21 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
           }
         },
       });
+      if (ok) {
+        joinedEpochRef.current = epoch;
+      }
+      return ok;
     } catch {
       setAudioStatus('failed');
       setAudioNotice('Imeshindwa kuanzisha muunganisho wa sauti ya kikao.');
+      return false;
     }
   };
 
   const handleLeaveAudio = () => {
     audioListenerRef.current?.leave();
     audioListenerRef.current = null;
+    joinedEpochRef.current = null;
     setAudioStatus('idle');
     setSpeakerMicActive(false);
     setAudioNotice(null);
@@ -452,15 +495,18 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
 
   const handleToggleSpeakerMic = async () => {
     if (!isApprovedSpeaker) return;
-    if (audioStatus !== 'connected') {
-      setAudioNotice('Tafadhali bofya "Jiunge na Sauti" kwanza ili maiki yako iunganishwe.');
-      return;
+    setAudioNotice(null);
+    if (audioStatus !== 'connected' || !audioListenerRef.current) {
+      const joined = await handleJoinAudio();
+      if (!joined) return;
     }
     const next = !speakerMicActive;
     try {
       await audioListenerRef.current?.setSpeakerMic(next);
       setSpeakerMicActive(next);
-      setAudioNotice(next ? 'Maiki yako iko hewani — wajumbe wanakusikia sasa.' : 'Maiki yako imezimwa.');
+      setAudioNotice(
+        next ? 'Maiki yako iko hewani — wajumbe wanakusikia sasa.' : 'Maiki yako imezimwa.',
+      );
     } catch (err) {
       setAudioNotice(
         err instanceof Error
@@ -717,8 +763,8 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
       className={`min-h-screen ${theme.bg} ${theme.text} flex flex-col print:hidden`}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Hidden audio output element for live meeting sound */}
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      {/* Screen-reader-only audio element (not display:none so mobile browsers keep decoding audio) */}
+      <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
 
       {/* Top Bar */}
       <header className="px-4 sm:px-8 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
@@ -756,7 +802,9 @@ export const PublicLivePresentationPage: React.FC<PublicLivePresentationPageProp
               {isApprovedSpeaker ? (
                 <span className="inline-flex items-center gap-1.5 font-bold text-emerald-300">
                   <Mic className="w-4 h-4 shrink-0" />
-                  Umeruhusiwa na Mtoa Mada Kuongea
+                  {speakerMicActive
+                    ? 'Maiki Yako Iko Hewani — Unasikika Kwa Wote'
+                    : "UMERUHUSIWA KUONGEA — Bofya 'Washa Maiki Yangu' uongee kwa wote!"}
                 </span>
               ) : state.approvedSpeakerId ? (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">

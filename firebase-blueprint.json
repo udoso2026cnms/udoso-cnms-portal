@@ -619,6 +619,10 @@
         "submittedByUid": { "type": "string", "maxLength": 128 },
         "submittedByEmail": { "type": "string", "maxLength": 160 },
         "submittedByName": { "type": "string", "maxLength": 120 },
+        "submittedOnTime": { "type": "boolean" },
+        "lateByMinutes": { "type": "integer" },
+        "submissionWarning": { "type": "string", "maxLength": 400 },
+        "submittedAtIso": { "type": "string", "maxLength": 40 },
         "allowedEmails": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

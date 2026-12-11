@@ -100,19 +100,22 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/monthlyReports/$(monthKey + '__' + officeId)).data.status == 'draft';
     }
 
-    function isBeforeReportDeadline(monthKey) {
+    function isMonthNotForceClosed(monthKey) {
       return !exists(/databases/$(database)/documents/reportSettings/$(monthKey))
-        || (
-          get(/databases/$(database)/documents/reportSettings/$(monthKey)).data.isForceClosed != true
-          && (
-            !('deadlineTimestamp' in get(/databases/$(database)/documents/reportSettings/$(monthKey)).data)
-            || request.time <= get(/databases/$(database)/documents/reportSettings/$(monthKey)).data.deadlineTimestamp
-          )
+        || get(/databases/$(database)/documents/reportSettings/$(monthKey)).data.isForceClosed != true;
+    }
+
+    function isBeforeReportDeadline(monthKey) {
+      return isMonthNotForceClosed(monthKey)
+        && (
+          !exists(/databases/$(database)/documents/reportSettings/$(monthKey))
+          || !('deadlineTimestamp' in get(/databases/$(database)/documents/reportSettings/$(monthKey)).data)
+          || request.time <= get(/databases/$(database)/documents/reportSettings/$(monthKey)).data.deadlineTimestamp
         );
     }
 
     function isBeforeDailyRecordDeadline(monthKey) {
-      return isBeforeReportDeadline(monthKey)
+      return isMonthNotForceClosed(monthKey)
         && (
           !exists(/databases/$(database)/documents/reportSettings/$(monthKey))
           || !('recordDeadlineTimestamp' in get(/databases/$(database)/documents/reportSettings/$(monthKey)).data)
@@ -544,6 +547,7 @@ service cloud.firestore {
           'id', 'monthKey', 'monthLabelSw', 'officeId', 'officeName',
           'officeOrder', 'heading', 'rows', 'preparedByLeaders', 'status',
           'submittedByUid', 'submittedByEmail', 'submittedByName',
+          'submittedOnTime', 'lateByMinutes', 'submissionWarning', 'submittedAtIso',
           'allowedEmails', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == reportId && isValidId(data.id)
@@ -559,6 +563,10 @@ service cloud.firestore {
         && data.submittedByUid is string && data.submittedByUid.size() <= 128
         && data.submittedByEmail is string && data.submittedByEmail.size() <= 160
         && data.submittedByName is string && data.submittedByName.size() >= 2 && data.submittedByName.size() <= 120
+        && (!('submittedOnTime' in data) || data.submittedOnTime is bool)
+        && (!('lateByMinutes' in data) || (data.lateByMinutes is int && data.lateByMinutes >= 0 && data.lateByMinutes <= 525600))
+        && (!('submissionWarning' in data) || (data.submissionWarning is string && data.submissionWarning.size() <= 400))
+        && (!('submittedAtIso' in data) || (data.submittedAtIso is string && data.submittedAtIso.size() <= 40))
         && isBoundedStringList(data.allowedEmails, 20)
         && data.updatedAt == request.time;
     }
@@ -1324,7 +1332,7 @@ service cloud.firestore {
           || (
             incoming().officeId == getAccount().officeId
             && incoming().status in ['draft', 'submitted']
-            && isBeforeReportDeadline(incoming().monthKey)
+            && isMonthNotForceClosed(incoming().monthKey)
           )
         );
       allow update: if isValidId(reportId)
@@ -1338,10 +1346,13 @@ service cloud.firestore {
             && existing().officeId == getAccount().officeId
             && incoming().officeId == existing().officeId
             && incoming().status in ['draft', 'submitted']
-            && isBeforeReportDeadline(existing().monthKey)
+            && incoming().submittedByUid == request.auth.uid
+            && incoming().submittedByEmail == userEmail()
+            && isMonthNotForceClosed(existing().monthKey)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'heading', 'rows', 'preparedByLeaders', 'status',
               'submittedByUid', 'submittedByEmail', 'submittedByName',
+              'submittedOnTime', 'lateByMinutes', 'submissionWarning', 'submittedAtIso',
               'allowedEmails', 'updatedAt'
             ])
           )
@@ -1619,18 +1630,29 @@ service cloud.firestore {
           && incoming().status == 'offering'
           && incoming().answerSdp == ''
           && incoming().answerCandidates.size() == 0;
-        allow update: if isValidId(meetingId)
-          && isValidId(peerId)
-          && isActiveLeader()
+        allow update: if isValidId(peerId)
+          && isValidId(meetingId)
           && isValidAudioPeer(incoming(), meetingId, peerId)
           && incoming().offerSdp == existing().offerSdp
           && incoming().viewerId == existing().viewerId
           && incoming().sessionEpoch == existing().sessionEpoch
           && (
-            isAdmin()
+            (
+              isActiveLeader()
+              && (
+                isAdmin()
+                || (
+                  exists(/databases/$(database)/documents/meetings/$(meetingId))
+                  && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+                )
+              )
+            )
             || (
-              exists(/databases/$(database)/documents/meetings/$(meetingId))
-              && get(/databases/$(database)/documents/meetings/$(meetingId)).data.officeId == getAccount().officeId
+              exists(/databases/$(database)/documents/publicPresentations/$(meetingId))
+              && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.isLive == true
+              && get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.audioSessionActive == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['offerCandidates', 'updatedAt'])
+              && incoming().offerCandidates.size() >= existing().offerCandidates.size()
             )
           );
         allow delete: if isValidId(meetingId)

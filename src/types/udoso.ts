@@ -553,6 +553,10 @@ export interface MonthlyReport {
   submittedByUid: string;
   submittedByEmail: string;
   submittedByName: string;
+  submittedOnTime?: boolean;
+  lateByMinutes?: number;
+  submissionWarning?: string;
+  submittedAtIso?: string;
   allowedEmails: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
