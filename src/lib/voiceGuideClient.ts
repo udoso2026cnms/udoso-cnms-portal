@@ -317,7 +317,7 @@ export class SwahiliVoicePlayer {
     const ctrl = new AbortController();
     this.prefetchControllers.add(ctrl);
     try {
-      if (apiBase === null && seg.staticAudioKey) {
+      if (seg.staticAudioKey) {
         const staticEntry = await this.fetchStaticAudioSamples(
           ctx,
           voiceName,
@@ -326,8 +326,8 @@ export class SwahiliVoicePlayer {
         );
         if (staticEntry) {
           setCachedAudio(cacheKey, staticEntry);
+          return;
         }
-        return;
       }
 
       if (apiBase !== null) {
@@ -346,20 +346,7 @@ export class SwahiliVoicePlayer {
           const samples = pcm16BytesToFloat32(new Uint8Array(arrBuf));
           if (samples.length > 0) {
             setCachedAudio(cacheKey, { samples, sampleRate: STREAM_PCM_SAMPLE_RATE });
-            return;
           }
-        }
-      }
-
-      if (seg.staticAudioKey) {
-        const staticEntry = await this.fetchStaticAudioSamples(
-          ctx,
-          voiceName,
-          seg.staticAudioKey,
-          ctrl.signal,
-        );
-        if (staticEntry) {
-          setCachedAudio(cacheKey, staticEntry);
         }
       }
     } catch {
@@ -388,30 +375,7 @@ export class SwahiliVoicePlayer {
     const ctrl = new AbortController();
     this.abortController = ctrl;
 
-    // On static hosts (like GitHub Pages without a separate backend), play bundled Studio MP3 directly
-    if (apiBase === null) {
-      if (seg.staticAudioKey) {
-        const staticEntry = await this.fetchStaticAudioSamples(
-          ctx,
-          options.voiceName,
-          seg.staticAudioKey,
-          ctrl.signal,
-        );
-        if (token !== this.activeToken) return false;
-        if (staticEntry) {
-          setCachedAudio(cacheKey, staticEntry);
-          options.onStatusChange?.('playing');
-          return this.playFloatArrayBuffer(token, ctx, staticEntry);
-        }
-      }
-      options.onStatusChange?.(
-        'error',
-        'Kipande hiki cha sauti hakikupatikana kwenye kifurushi cha nje ya mtandao.',
-      );
-      return false;
-    }
-
-    const tryStaticFallback = async (): Promise<boolean | null> => {
+    const tryStaticClip = async (): Promise<boolean | null> => {
       if (!seg.staticAudioKey || token !== this.activeToken) return null;
       const staticEntry = await this.fetchStaticAudioSamples(
         ctx,
@@ -425,6 +389,23 @@ export class SwahiliVoicePlayer {
       options.onStatusChange?.('playing');
       return this.playFloatArrayBuffer(token, ctx, staticEntry);
     };
+
+    // Always play pre-verified Studio audio clips first when staticAudioKey exists
+    // so Male (Charon) and Female (Kore) stay 100% consistent everywhere.
+    if (seg.staticAudioKey) {
+      const staticPlayed = await tryStaticClip();
+      if (staticPlayed !== null) return staticPlayed;
+    }
+
+    if (apiBase === null) {
+      options.onStatusChange?.(
+        'error',
+        'Kipande hiki cha sauti hakikupatikana kwenye kifurushi cha nje ya mtandao.',
+      );
+      return false;
+    }
+
+    const tryStaticFallback = tryStaticClip;
 
     try {
       const res = await fetch(`${apiBase}/api/voice-guide/speak-stream`, {

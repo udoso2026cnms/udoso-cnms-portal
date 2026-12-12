@@ -108,6 +108,37 @@ const STATIC_TIME_GREETINGS: Array<{
   },
 ];
 
+export const STATIC_ESCALATION_CLIPS: {
+  clarifyRetryIntro: SpeechSegment;
+  leaderEscalation: SpeechSegment[];
+  adminEscalation: SpeechSegment[];
+} = {
+  clarifyRetryIntro: {
+    staticAudioKey: 'clarify_retry_intro',
+    text: 'Sawa kabisa Mheshimiwa, ngoja nirudie maelezo haya kwa utulivu na kwa lugha nyepesi zaidi ili uelewe vizuri.',
+    pauseAfterMs: 850,
+  },
+  leaderEscalation: [
+    {
+      staticAudioKey: 'escalate_leader_1',
+      text: 'Mheshimiwa, nimeona bado kipengele hiki hakijaeleweka kikamilifu baada ya maelezo ya mara tatu.',
+      pauseAfterMs: 950,
+    },
+    {
+      staticAudioKey: 'escalate_leader_2',
+      text: 'Ili usipate changamoto yoyote kwenye utekelezaji, tafadhali mtafute Mheshimiwa Katibu Mkuu Mtendaji moja kwa moja ili akupatie maelekezo ya kina hatua kwa hatua.',
+      pauseAfterMs: 800,
+    },
+  ],
+  adminEscalation: [
+    {
+      staticAudioKey: 'escalate_admin_1',
+      text: 'Mheshimiwa Katibu Mkuu Mtendaji, baada ya maelezo haya ya mara tatu, unaweza kupumzika kidogo kisha ukajaribu moja kwa moja kwenye ukurasa husika au kurejea baadaye.',
+      pauseAfterMs: 800,
+    },
+  ],
+};
+
 export function buildPersonalizedVoiceGuideChapters(params: {
   fullName: string;
   title: string;
@@ -493,6 +524,20 @@ export function getChapterStaticVoiceClips(): StaticVoiceClipSpec[] {
 
   for (const g of STATIC_TIME_GREETINGS) {
     seen.set(g.key, { key: g.key, text: g.text });
+  }
+
+  for (const esc of [
+    STATIC_ESCALATION_CLIPS.clarifyRetryIntro,
+    ...STATIC_ESCALATION_CLIPS.leaderEscalation,
+    ...STATIC_ESCALATION_CLIPS.adminEscalation,
+  ]) {
+    if (esc.staticAudioKey) {
+      seen.set(esc.staticAudioKey, {
+        key: esc.staticAudioKey,
+        text: esc.text,
+        styleHint: esc.styleHint,
+      });
+    }
   }
 
   const adminChapters = buildPersonalizedVoiceGuideChapters({
