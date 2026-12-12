@@ -17,6 +17,7 @@ import { LoginGate } from './components/LoginGate';
 import type { MeetingStudioPrefill } from './components/MeetingsView';
 import { NotificationsManager } from './components/NotificationsManager';
 import type { NavTab } from './components/OverviewDashboard';
+import { SwahiliVoiceGuideBot } from './components/SwahiliVoiceGuideBot';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import type { OfficeId } from './types/udoso';
 
@@ -92,8 +93,17 @@ const MainShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [voiceGuideOpen, setVoiceGuideOpen] = useState(false);
+  const [voiceGuideAutoStartSignal, setVoiceGuideAutoStartSignal] = useState(0);
   const [meetingStudioPrefill, setMeetingStudioPrefill] =
     useState<MeetingStudioPrefill | null>(null);
+
+  const handleOpenVoiceGuide = useCallback((autoStart = false) => {
+    setVoiceGuideOpen(true);
+    if (autoStart) {
+      setVoiceGuideAutoStartSignal((n) => n + 1);
+    }
+  }, []);
 
   const handleConsumePrefill = useCallback(() => {
     setMeetingStudioPrefill(null);
@@ -475,7 +485,12 @@ const MainShell: React.FC = () => {
 
         <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto min-w-0">
           <Suspense fallback={<TabLoadingFallback />}>
-            {activeTab === 'overview' && <OverviewDashboard onNavigate={handleSelectNav} />}
+            {activeTab === 'overview' && (
+              <OverviewDashboard
+                onNavigate={handleSelectNav}
+                onOpenVoiceGuide={handleOpenVoiceGuide}
+              />
+            )}
             {activeTab === 'directives' && <DirectivesWhatsAppView />}
             {activeTab === 'announcement_studio' && (
               <OfficialAnnouncementStudio
@@ -504,6 +519,18 @@ const MainShell: React.FC = () => {
           <ProfileModal onClose={() => setShowProfileModal(false)} />
         </Suspense>
       )}
+
+      <SwahiliVoiceGuideBot
+        open={voiceGuideOpen}
+        onOpenChange={setVoiceGuideOpen}
+        autoStartTourSignal={voiceGuideAutoStartSignal}
+        fullName={userAccount.fullName}
+        title={userAccount.title}
+        officeName={currentOffice?.name || currentOffice?.shortName || 'UDOSO-CNMS'}
+        isAdmin={isAdmin}
+        activeTab={activeTab}
+        onNavigate={handleSelectNav}
+      />
     </div>
   );
 };

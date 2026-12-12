@@ -5,9 +5,11 @@ import {
   CalendarDays,
   ClipboardList,
   FileSpreadsheet,
+  Headphones,
   Megaphone,
   ShieldCheck,
   Users,
+  Volume2,
 } from 'lucide-react';
 import {
   collection,
@@ -17,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { formatMonthLabelSw } from '../data/cnmsConstants';
+import { getSwahiliTimeGreeting } from '../data/voiceGuideScripts';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { DailyActivityLog, DirectiveAnnouncement, MonthlyReport } from '../types/udoso';
 
@@ -31,6 +34,7 @@ export type NavTab =
 
 interface OverviewProps {
   onNavigate: (tab: NavTab) => void;
+  onOpenVoiceGuide?: (autoStart?: boolean) => void;
 }
 
 function getLeaderInitials(name: string): string {
@@ -40,7 +44,10 @@ function getLeaderInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export const OverviewDashboard: React.FC<OverviewProps> = ({ onNavigate }) => {
+export const OverviewDashboard: React.FC<OverviewProps> = ({
+  onNavigate,
+  onOpenVoiceGuide,
+}) => {
   const {
     firebaseUser,
     userAccount,
@@ -191,6 +198,47 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({ onNavigate }) => {
           Andaa Tangazo Rasmi
         </button>
       </div>
+
+      {/* Personalized Swahili Voice Onboarding Banner */}
+      {onOpenVoiceGuide && userAccount && (
+        <div className="bg-slate-900 text-white border border-slate-800 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+              <Headphones className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <p className="text-xs font-semibold text-amber-300">
+                Msaidizi wa Sauti · Kwa Niaba ya Katibu Mkuu Mtendaji
+              </p>
+              <h2 className="text-sm sm:text-base font-bold text-white leading-snug">
+                {getSwahiliTimeGreeting().greetingPhrase} Mheshimiwa {userAccount.fullName},{' '}
+                {userAccount.title} · Ndaki ya CNMS
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+                Sikiliza maelekezo ya sauti kwa Kiswahili kuhusu lengo la mfumo huu na namna ya kutumia kila sehemu kwa usahihi ili usifanye makosa.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenVoiceGuide(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg whitespace-nowrap shrink-0"
+            >
+              <Volume2 className="w-4 h-4" />
+              Sikiliza Maelekezo kwa Sauti
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenVoiceGuide(false)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg whitespace-nowrap shrink-0"
+            >
+              Uliza Swali
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 4-column KPI strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

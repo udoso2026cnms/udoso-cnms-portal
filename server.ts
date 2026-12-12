@@ -1,8 +1,36 @@
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+// speechMetadata and speechConfig require v1beta on @google/genai >= 3.0.0
+const ttsAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+const ALLOWED_TTS_VOICES = new Set(['Charon', 'Kore', 'Puck', 'Fenrir', 'Zephyr']);
+
+function hasConfiguredGeminiKey(): boolean {
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+}
 
 interface AudioClient {
   ws: WebSocket;
@@ -74,8 +102,165 @@ async function startServer(): Promise<void> {
   const app = express();
   const server = http.createServer(app);
 
+  app.use(express.json({ limit: '128kb' }));
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, liveAudioRelay: true });
+    res.json({
+      ok: true,
+      liveAudioRelay: true,
+      geminiVoiceConfigured: hasConfiguredGeminiKey(),
+    });
+  });
+
+  app.post('/api/voice-guide/speak', async (req, res) => {
+    if (!hasConfiguredGeminiKey()) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY haijawekwa kwenye seva.',
+        code: 'KEY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const requestedVoice =
+      typeof req.body?.voiceName === 'string' ? req.body.voiceName.trim() : 'Charon';
+    const voiceName = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : 'Charon';
+
+    if (!rawText || rawText.length < 3) {
+      res.status(400).json({ error: 'Maandishi ya kusomwa hayajatumwa.' });
+      return;
+    }
+
+    const cleanText = rawText.slice(0, 3200);
+
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanText,
+                speechMetadata: {
+                  style:
+                    'Warm, respectful, articulate Tanzanian Kiswahili official narrator speaking politely and clearly at a steady pace on behalf of the UDOSO-CNMS Secretary General.',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+
+      const part = response.candidates?.[0]?.content?.parts?.find(
+        (p) => typeof p.inlineData?.data === 'string',
+      );
+      const base64Audio = part?.inlineData?.data;
+      const mimeType = part?.inlineData?.mimeType || 'audio/wav';
+
+      if (!base64Audio) {
+        res.status(502).json({ error: 'Huduma ya sauti haikurudisha faili la sauti.' });
+        return;
+      }
+
+      res.json({
+        audioBase64: base64Audio,
+        mimeType,
+        voiceName,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Hitilafu ya kuzalisha sauti.';
+      const status =
+        msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
+          ? 429
+          : msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY')
+            ? 403
+            : 502;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.post('/api/voice-guide/ask', async (req, res) => {
+    if (!hasConfiguredGeminiKey()) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY haijawekwa kwenye seva.',
+        code: 'KEY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+    const leaderName =
+      typeof req.body?.leaderName === 'string'
+        ? req.body.leaderName.trim().slice(0, 120)
+        : 'Kiongozi';
+    const leaderTitle =
+      typeof req.body?.leaderTitle === 'string'
+        ? req.body.leaderTitle.trim().slice(0, 140)
+        : 'Kiongozi wa UDOSO-CNMS';
+    const officeName =
+      typeof req.body?.officeName === 'string'
+        ? req.body.officeName.trim().slice(0, 140)
+        : 'UDOSO-CNMS';
+    const currentSection =
+      typeof req.body?.currentSection === 'string'
+        ? req.body.currentSection.trim().slice(0, 80)
+        : 'Dashibodi ya Ofisi';
+
+    if (!question || question.length < 2) {
+      res.status(400).json({ error: 'Tafadhali andika swali lako.' });
+      return;
+    }
+
+    const systemInstruction = [
+      'Wewe ni Msaidizi Rasmi wa Sauti wa Ofisi ya Katibu Mkuu Mtendaji, Serikali ya Wanafunzi UDOSO-CNMS (Chuo Kikuu cha Dodoma).',
+      'Jibu kwa Kiswahili sanifu, heshima kubwa ("Mheshimiwa"), na maelezo mafupi yaliyo wazi ili kiongozi asifanye makosa (sentensi 3 hadi 5 pekee, bila alama za markdown kama * au # kwa sababu jibu litasomwa kwa sauti).',
+      `Unazungumza na: Mheshimiwa ${leaderName}, ${leaderTitle} (${officeName}). Sehemu aliyofungua sasa ni: ${currentSection}.`,
+      'Sehemu halisi zilizopo kwenye mfumo wa UDOSO-CNMS:',
+      '1. Dashibodi ya Ofisi: Inaonyesha muhtasari wa matangazo, matukio ya mwezi, viongozi wa ofisi, na kengele ya Arifa juu kulia.',
+      '2. Matangazo & CRs: Kupakia matangazo ya picha/PDF/maandishi na kuyatuma kwa magroup ya CRs Mwaka 1, 2, na 3 huku mfumo ukizuia majirudio (anti-duplication) kwa kurekodi nani alishatuma.',
+      '3. Studio ya Tangazo (Times New Roman 12pt): Kuandika barua au matangazo rasmi yenye nembo ya UDOM & UDOSO, sahihi, muhuri, QR code ya ofisi, na kupakua kurasa kama picha au PDF. Sahihi, picha na muhuri vinawekwa kwenye Profaili & Picha chini kushoto au juu kulia.',
+      '4. Vikao & Agenda: Kuitisha kikao, kutoa QR ya mahudhurio au udhuru, kupakua fomu za mahudhurio (PDF/Word), na kuendesha Live Presentation ya slides zenye kura/maswali na sauti ya pande mbili.',
+      '5. Ripoti za Mwezi: Kichupo cha 1 ni Rekodi za Kila Siku (lazima urekodi shughuli kila siku au uchague Hakuna Shughuli kabla ya tarehe/muda wa mwisho uliowekwa na Katibu Mkuu). Kichupo cha 2 ni Hakiki & Tuma Ripoti (ukichelewa baada ya muda wa mwisho ripoti bado inatumwa lakini mfumo unakupa Onyo la Kuchelewesha Ripoti). Unaweza kupakua PDF au Word.',
+      '6. Pongezi & Birthday: Kutengeneza kadi za heri ya kuzaliwa na pongezi kwa rangi 3 za sekretarieti yako.',
+      '7. Profaili & Picha: Sehemu ya kuweka picha yako, namba ya simu, sahihi na muhuri binafsi.',
+      '8. Admin & Nembo Kuu (kwa Katibu Mkuu pekee): Kusimamia nembo za chuo, viungo vya magroup ya WhatsApp, tarehe/muda wa mwisho wa ripoti, kuchuja ripoti za ofisi zote 8, na kuunganisha ripoti kuu ya mwezi.',
+      'Usibuni vipengele ambavyo havipo kwenye orodha hii.',
+    ].join('\n');
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: question.slice(0, 600),
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      const answer = (response.text || '').trim();
+      if (!answer) {
+        res.status(502).json({ error: 'Msaidizi hakupata jibu kwa sasa.' });
+        return;
+      }
+      res.json({ answer });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Hitilafu ya msaidizi.';
+      const status =
+        msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
+          ? 429
+          : msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY')
+            ? 403
+            : 502;
+      res.status(status).json({ error: msg });
+    }
   });
 
   const rooms = new Map<string, AudioRoom>();
