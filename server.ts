@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -26,6 +26,134 @@ const ttsAi = new GoogleGenAI({
 });
 
 const ALLOWED_TTS_VOICES = new Set(['Charon', 'Kore', 'Puck', 'Fenrir', 'Zephyr']);
+
+const PCM_CACHE_LIMIT = 120;
+const pcmAudioCache = new Map<string, Buffer>();
+
+function getCachedPcm(key: string): Buffer | null {
+  const hit = pcmAudioCache.get(key);
+  if (!hit) return null;
+  pcmAudioCache.delete(key);
+  pcmAudioCache.set(key, hit);
+  return hit;
+}
+
+function setCachedPcm(key: string, buf: Buffer): void {
+  if (buf.length === 0 || buf.length > 4 * 1024 * 1024) return;
+  if (pcmAudioCache.has(key)) {
+    pcmAudioCache.delete(key);
+  } else if (pcmAudioCache.size >= PCM_CACHE_LIMIT) {
+    const oldestKey = pcmAudioCache.keys().next().value;
+    if (oldestKey) pcmAudioCache.delete(oldestKey);
+  }
+  pcmAudioCache.set(key, buf);
+}
+
+function buildMentorSpeechStyle(voiceName: string, styleHint?: string): string {
+  const personaTone =
+    voiceName === 'Kore'
+      ? 'Warm, poised, articulate Tanzanian female mentor speaking softly and clearly like an attentive human coach'
+      : voiceName === 'Zephyr'
+        ? 'Gentle, empathetic, natural East African female guide speaking warmly and calmly'
+        : voiceName === 'Puck'
+          ? 'Friendly, clear, approachable Tanzanian male system creator speaking naturally like a trusted colleague'
+          : 'Deep, calm, dignified, reassuring Tanzanian male mentor speaking like a thoughtful system architect guiding a leader in person';
+
+  const base =
+    `${personaTone}. Speak fluent standard Tanzanian Kiswahili at an unhurried, relaxed conversational speed. ` +
+    'Articulate every Swahili vowel and syllable naturally as a real human speaker, pausing gently at commas and taking a calm breath pause at full stops.';
+  return styleHint ? `${base} ${styleHint}` : base;
+}
+
+function buildUdosoSystemInstruction(params: {
+  leaderName: string;
+  leaderTitle: string;
+  officeName: string;
+  currentSection: string;
+}): string {
+  return [
+    'Wewe ndiwe mbunifu na mtengenezaji wa mfumo huu wa UDOSO C N M S (Serikali ya Wanafunzi, Chuo Kikuu cha Dodoma), ukizungumza moja kwa moja kwa sauti ya kirafiki na heshima kubwa na kiongozi anayetumia mfumo.',
+    'ZUNGUMZA KAMA MWANADAMU HALISI anayeelekeza ana kwa ana: tumia Kiswahili fasaha, sanifu, cha Tanzania, chenye utulivu na uchangamfu wa heshima (mtaje "Mheshimiwa" kwa staha).',
+    'KAMWE usitumie alama za maandishi kama nyota (*), alama ya reli (#), mabano marefu, au namba za orodha kwa sababu maneno haya hayatasomwa kwenye karatasi — yatasikika moja kwa moja kwa sauti.',
+    'Gawanya jibu lako katika vipande 2 hadi 4 vifupi vyenye mtiririko mzuri. Kila kipande kiwe sentensi 1 au 2 zilizo wazi, zikiwa na utulivu ("short" kwa pumzi fupi kati ya wazo na wazo, au "long" kwa pumzi ndefu baada ya hoja kuu).',
+    'Andika maneno yote kwa namna inayotamkwa kwa urahisi na binadamu kwa Kiswahili (mfano: "fomu ya P D F", "msimbo wa Q R", "wawakilishi wa madarasa yaani C R", "mfumo wa UDOSO C N M S").',
+    `Unazungumza na: Mheshimiwa ${params.leaderName}, ${params.leaderTitle} (${params.officeName}). Sehemu anayoiangalia sasa ni: ${params.currentSection}.`,
+    'Vipengele halisi vilivyopo kwenye mfumo wa UDOSO C N M S:',
+    '1. Dashibodi ya Ofisi: Inaonyesha muhtasari wa matangazo, matukio ya mwezi, viongozi wa ofisi, na kengele ya Arifa juu kulia.',
+    '2. Matangazo na C R: Kupakia matangazo ya picha, P D F au maandishi na kuyatuma kwa magroup ya WhatsApp ya wawakilishi wa madarasa Mwaka wa Kwanza, wa Pili, na wa Tatu huku mfumo ukizuia majirudio kwa kurekodi jina na muda wa aliyetuma.',
+    '3. Studio ya Tangazo Rasmi: Kuandaa barua au matangazo rasmi yenye muundo wa Chuo Kikuu cha Dodoma kwa fonti ya Times New Roman, pamoja na nembo za chuo na UDOSO, mstari wa rangi za ofisi, msimbo wa Q R, sahihi na muhuri, kisha kupakua picha au P D F.',
+    '4. Vikao, Agenda na Live Presentation: Kuitisha kikao, kutengeneza fomu za mahudhurio na msimbo wa Q R wa mahudhurio au udhuru, na kuendesha uwasilishaji mubashara wa slides wenye kura, maswali, na sauti ya pande mbili.',
+    '5. Ripoti za Mwezi: Kichupo cha kwanza ni Rekodi za Kila Siku (kila siku lazima urekodi shughuli au uchague Hakuna Shughuli kabla ya tarehe na saa ya mwisho iliyowekwa na Katibu Mkuu). Kichupo cha pili ni Hakiki na Tuma Ripoti (ukichelewa baada ya muda wa mwisho ripoti inatumwa lakini mfumo unatoa Onyo la Kuchelewesha Ripoti moja kwa moja).',
+    '6. Pongezi na Birthday: Kutengeneza kadi za heri ya kuzaliwa na pongezi kwa rangi tatu za sekretarieti husika.',
+    '7. Profaili na Picha: Sehemu ya kuweka picha rasmi, namba ya simu, sahihi na muhuri binafsi vinavyotumika moja kwa moja kwenye nyaraka.',
+    '8. Admin na Nembo Kuu (kwa Katibu Mkuu Mtendaji pekee): Kusimamia nembo kuu, viungo vya magroup ya WhatsApp, kuweka tarehe na saa ya mwisho ya ripoti kwa mwezi mzima, kuchuja ofisi zilizotuma ndani ya muda au zilizochelewa, na kuunganisha ripoti kuu ya mwezi.',
+    'Usibuni kipengele ambacho hakipo kwenye mfumo huu.',
+  ].join('\n');
+}
+
+interface SpokenAnswerSegment {
+  text: string;
+  pauseAfterMs: number;
+}
+
+async function generateStructuredMentorAnswer(params: {
+  question: string;
+  leaderName: string;
+  leaderTitle: string;
+  officeName: string;
+  currentSection: string;
+}): Promise<SpokenAnswerSegment[]> {
+  const systemInstruction = buildUdosoSystemInstruction(params);
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: params.question.slice(0, 600),
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          segments: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                text: {
+                  type: Type.STRING,
+                  description:
+                    'Maneno ya Kiswahili fasaha yatakayosomwa kwa sauti bila alama za markdown.',
+                },
+                pauseType: {
+                  type: Type.STRING,
+                  description:
+                    '"short" kwa pumzi fupi baada ya kipande hiki, au "long" kwa kutulia kidogo kabla ya hoja inayofuata.',
+                },
+              },
+              required: ['text', 'pauseType'],
+            },
+          },
+        },
+        required: ['segments'],
+      },
+    },
+  });
+
+  const rawJson = (response.text || '').trim();
+  const parsed = JSON.parse(rawJson) as {
+    segments?: Array<{ text?: string; pauseType?: string }>;
+  };
+  const cleanSegments = (parsed.segments || [])
+    .map((seg) => ({
+      text: String(seg.text || '')
+        .replace(/[*#`_~]/g, '')
+        .trim(),
+      pauseAfterMs: seg.pauseType === 'long' ? 1650 : 800,
+    }))
+    .filter((s) => s.text.length > 0);
+
+  return cleanSegments;
+}
 
 function hasConfiguredGeminiKey(): boolean {
   const key = (process.env.GEMINI_API_KEY || '').trim();
@@ -102,7 +230,7 @@ async function startServer(): Promise<void> {
   const app = express();
   const server = http.createServer(app);
 
-  app.use(express.json({ limit: '128kb' }));
+  app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -112,6 +240,131 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // Low-latency streaming 24kHz PCM16 audio endpoint for instant natural playback via AudioContext
+  app.post('/api/voice-guide/speak-stream', async (req, res) => {
+    if (!hasConfiguredGeminiKey()) {
+      res.status(503).json({
+        error: 'Huduma ya sauti ya Studio bado haijaunganishwa na ufunguo wa Gemini.',
+        code: 'KEY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const requestedVoice =
+      typeof req.body?.voiceName === 'string' ? req.body.voiceName.trim() : 'Charon';
+    const voiceName = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : 'Charon';
+    const styleHint =
+      typeof req.body?.styleHint === 'string' ? req.body.styleHint.trim().slice(0, 240) : '';
+
+    if (!rawText || rawText.length < 2) {
+      res.status(400).json({ error: 'Maandishi ya kusomwa hayajatumwa.' });
+      return;
+    }
+
+    const cleanText = rawText.slice(0, 2600);
+    const cacheKey = `${voiceName}::${styleHint}::${cleanText}`;
+    const cached = getCachedPcm(cacheKey);
+    if (cached) {
+      res.setHeader('Content-Type', 'audio/l16');
+      res.setHeader('X-Voice-Cache', 'HIT');
+      res.send(cached);
+      return;
+    }
+
+    const style = buildMentorSpeechStyle(voiceName, styleHint);
+    let headersSent = false;
+
+    const attemptStream = async (retryOn429: boolean): Promise<void> => {
+      const responseStream = await ttsAi.models.generateContentStream({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanText,
+                speechMetadata: { style },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+
+      const chunks: Buffer[] = [];
+      for await (const chunk of responseStream) {
+        const b64 = chunk.candidates?.[0]?.content?.parts?.find(
+          (p) => typeof p.inlineData?.data === 'string',
+        )?.inlineData?.data;
+        if (!b64) continue;
+        const pcm = Buffer.from(b64, 'base64');
+        if (pcm.length === 0) continue;
+        if (!headersSent) {
+          headersSent = true;
+          res.status(200);
+          res.setHeader('Content-Type', 'audio/l16');
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('X-Voice-Cache', 'MISS');
+        }
+        chunks.push(pcm);
+        res.write(pcm);
+      }
+
+      if (chunks.length === 0 && !headersSent) {
+        if (retryOn429) {
+          await new Promise((r) => setTimeout(r, 600));
+          return attemptStream(false);
+        }
+        res.status(502).json({ error: 'Huduma ya sauti haikurudisha sauti kwa sasa.' });
+        return;
+      }
+
+      if (chunks.length > 0) {
+        setCachedPcm(cacheKey, Buffer.concat(chunks));
+      }
+      res.end();
+    };
+
+    try {
+      await attemptStream(true);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Hitilafu ya kuzalisha sauti.';
+      if (!headersSent && (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED'))) {
+        try {
+          await new Promise((r) => setTimeout(r, 950));
+          await attemptStream(false);
+          return;
+        } catch (retryErr: unknown) {
+          const rMsg = retryErr instanceof Error ? retryErr.message : msg;
+          if (!headersSent) {
+            res.status(429).json({ error: rMsg });
+            return;
+          }
+        }
+      }
+      if (!headersSent) {
+        const status =
+          msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
+            ? 429
+            : msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY')
+              ? 403
+              : 502;
+        res.status(status).json({ error: msg });
+      } else {
+        res.end();
+      }
+    }
+  });
+
+  // Unary WAV fallback endpoint (preserved for compatibility)
   app.post('/api/voice-guide/speak', async (req, res) => {
     if (!hasConfiguredGeminiKey()) {
       res.status(503).json({
@@ -126,12 +379,12 @@ async function startServer(): Promise<void> {
       typeof req.body?.voiceName === 'string' ? req.body.voiceName.trim() : 'Charon';
     const voiceName = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : 'Charon';
 
-    if (!rawText || rawText.length < 3) {
+    if (!rawText || rawText.length < 2) {
       res.status(400).json({ error: 'Maandishi ya kusomwa hayajatumwa.' });
       return;
     }
 
-    const cleanText = rawText.slice(0, 3200);
+    const cleanText = rawText.slice(0, 2600);
 
     try {
       const response = await ttsAi.models.generateContent({
@@ -143,8 +396,7 @@ async function startServer(): Promise<void> {
               {
                 text: cleanText,
                 speechMetadata: {
-                  style:
-                    'Warm, respectful, articulate Tanzanian Kiswahili official narrator speaking politely and clearly at a steady pace on behalf of the UDOSO-CNMS Secretary General.',
+                  style: buildMentorSpeechStyle(voiceName),
                 },
               },
             ],
@@ -216,43 +468,111 @@ async function startServer(): Promise<void> {
         : 'Dashibodi ya Ofisi';
 
     if (!question || question.length < 2) {
-      res.status(400).json({ error: 'Tafadhali andika swali lako.' });
+      res.status(400).json({ error: 'Tafadhali uliza swali lako.' });
       return;
     }
 
-    const systemInstruction = [
-      'Wewe ni Msaidizi Rasmi wa Sauti wa Ofisi ya Katibu Mkuu Mtendaji, Serikali ya Wanafunzi UDOSO-CNMS (Chuo Kikuu cha Dodoma).',
-      'Jibu kwa Kiswahili sanifu, heshima kubwa ("Mheshimiwa"), na maelezo mafupi yaliyo wazi ili kiongozi asifanye makosa (sentensi 3 hadi 5 pekee, bila alama za markdown kama * au # kwa sababu jibu litasomwa kwa sauti).',
-      `Unazungumza na: Mheshimiwa ${leaderName}, ${leaderTitle} (${officeName}). Sehemu aliyofungua sasa ni: ${currentSection}.`,
-      'Sehemu halisi zilizopo kwenye mfumo wa UDOSO-CNMS:',
-      '1. Dashibodi ya Ofisi: Inaonyesha muhtasari wa matangazo, matukio ya mwezi, viongozi wa ofisi, na kengele ya Arifa juu kulia.',
-      '2. Matangazo & CRs: Kupakia matangazo ya picha/PDF/maandishi na kuyatuma kwa magroup ya CRs Mwaka 1, 2, na 3 huku mfumo ukizuia majirudio (anti-duplication) kwa kurekodi nani alishatuma.',
-      '3. Studio ya Tangazo (Times New Roman 12pt): Kuandika barua au matangazo rasmi yenye nembo ya UDOM & UDOSO, sahihi, muhuri, QR code ya ofisi, na kupakua kurasa kama picha au PDF. Sahihi, picha na muhuri vinawekwa kwenye Profaili & Picha chini kushoto au juu kulia.',
-      '4. Vikao & Agenda: Kuitisha kikao, kutoa QR ya mahudhurio au udhuru, kupakua fomu za mahudhurio (PDF/Word), na kuendesha Live Presentation ya slides zenye kura/maswali na sauti ya pande mbili.',
-      '5. Ripoti za Mwezi: Kichupo cha 1 ni Rekodi za Kila Siku (lazima urekodi shughuli kila siku au uchague Hakuna Shughuli kabla ya tarehe/muda wa mwisho uliowekwa na Katibu Mkuu). Kichupo cha 2 ni Hakiki & Tuma Ripoti (ukichelewa baada ya muda wa mwisho ripoti bado inatumwa lakini mfumo unakupa Onyo la Kuchelewesha Ripoti). Unaweza kupakua PDF au Word.',
-      '6. Pongezi & Birthday: Kutengeneza kadi za heri ya kuzaliwa na pongezi kwa rangi 3 za sekretarieti yako.',
-      '7. Profaili & Picha: Sehemu ya kuweka picha yako, namba ya simu, sahihi na muhuri binafsi.',
-      '8. Admin & Nembo Kuu (kwa Katibu Mkuu pekee): Kusimamia nembo za chuo, viungo vya magroup ya WhatsApp, tarehe/muda wa mwisho wa ripoti, kuchuja ripoti za ofisi zote 8, na kuunganisha ripoti kuu ya mwezi.',
-      'Usibuni vipengele ambavyo havipo kwenye orodha hii.',
-    ].join('\n');
-
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: question.slice(0, 600),
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
+      const segments = await generateStructuredMentorAnswer({
+        question,
+        leaderName,
+        leaderTitle,
+        officeName,
+        currentSection,
       });
-      const answer = (response.text || '').trim();
-      if (!answer) {
+      if (segments.length === 0) {
         res.status(502).json({ error: 'Msaidizi hakupata jibu kwa sasa.' });
         return;
       }
-      res.json({ answer });
+      res.json({ segments });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Hitilafu ya msaidizi.';
+      const status =
+        msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
+          ? 429
+          : msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY')
+            ? 403
+            : 502;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  // Voice-recorded Q&A: transcribe user's spoken Swahili audio -> return structured natural Swahili audio segments
+  app.post('/api/voice-guide/ask-voice', async (req, res) => {
+    if (!hasConfiguredGeminiKey()) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY haijawekwa kwenye seva.',
+        code: 'KEY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const audioBase64 =
+      typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
+    const mimeTypeRaw =
+      typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : 'audio/webm';
+    const mimeType = mimeTypeRaw.split(';')[0] || 'audio/webm';
+    const leaderName =
+      typeof req.body?.leaderName === 'string'
+        ? req.body.leaderName.trim().slice(0, 120)
+        : 'Kiongozi';
+    const leaderTitle =
+      typeof req.body?.leaderTitle === 'string'
+        ? req.body.leaderTitle.trim().slice(0, 140)
+        : 'Kiongozi wa UDOSO-CNMS';
+    const officeName =
+      typeof req.body?.officeName === 'string'
+        ? req.body.officeName.trim().slice(0, 140)
+        : 'UDOSO-CNMS';
+    const currentSection =
+      typeof req.body?.currentSection === 'string'
+        ? req.body.currentSection.trim().slice(0, 80)
+        : 'Dashibodi ya Ofisi';
+
+    if (!audioBase64 || audioBase64.length < 300) {
+      res.status(400).json({ error: 'Sauti ya swali haijasikika vizuri. Tafadhali jaribu tena.' });
+      return;
+    }
+
+    try {
+      const trRes = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: audioBase64,
+              },
+            },
+            {
+              text: 'Andika maneno halisi aliyozungumza mtumiaji kwa Kiswahili au Kiingereza bila kuongeza ufafanuzi wowote.',
+            },
+          ],
+        },
+      });
+      const heardQuestion = (trRes.text || '').trim();
+      if (!heardQuestion || heardQuestion.length < 2) {
+        res.status(400).json({ error: 'Sauti haikueleweka vizuri. Sema karibu na maiki kisha jaribu tena.' });
+        return;
+      }
+
+      const segments = await generateStructuredMentorAnswer({
+        question: heardQuestion,
+        leaderName,
+        leaderTitle,
+        officeName,
+        currentSection,
+      });
+
+      if (segments.length === 0) {
+        res.status(502).json({ error: 'Msaidizi hakupata jibu kwa sasa.' });
+        return;
+      }
+
+      res.json({ segments });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Imeshindwa kuchakata swali la sauti.';
       const status =
         msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
           ? 429

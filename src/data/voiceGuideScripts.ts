@@ -1,13 +1,25 @@
 import type { NavTab } from '../components/OverviewDashboard';
 
+export interface SpeechSegment {
+  text: string;
+  pauseAfterMs: number;
+  styleHint?: string;
+}
+
+export interface VoiceCheckpoint {
+  topicLabel: string;
+  questionAudioText: string;
+  yesAckAudioText: string;
+  clarifySegments: SpeechSegment[];
+}
+
 export interface VoiceGuideChapter {
   id: string;
   orderLabel: string;
   title: string;
   navTab: NavTab;
-  shortPurpose: string;
-  keyMistakeToAvoid: string;
-  spokenText: string;
+  segments: SpeechSegment[];
+  checkpoint: VoiceCheckpoint;
   adminOnly?: boolean;
 }
 
@@ -39,91 +51,271 @@ export function buildPersonalizedVoiceGuideChapters(params: {
   const { greetingPhrase } = getSwahiliTimeGreeting(now);
   const cleanName = fullName.trim() || 'Kiongozi';
   const cleanTitle = title.trim() || 'Kiongozi wa Serikali ya Wanafunzi';
-  const cleanOffice = officeName.trim() || 'UDOSO CNMS';
+  const cleanOffice = officeName.trim() || 'UDOSO C N M S';
 
-  const formalRespectGreeting = `${greetingPhrase} Mheshimiwa ${cleanName}, ${cleanTitle}, Ndaki ya C N M S.`;
-
-  const introSpeakerContext = isAdmin
-    ? `Kwa heshima kubwa, mimi ni Msaidizi wa Sauti wa Ofisi yako ya Katibu Mkuu Mtendaji. Nimeandaliwa kukupa muhtasari wa mfumo mzima na kuhakikisha kila kiongozi anapata maelekezo sahihi bila usumbufu.`
-    : `Kwa niaba ya Katibu Mkuu Mtendaji wa Serikali ya Wanafunzi U D O S O, Ndaki ya Sayansi Asilia na Hisabati, napenda kukukaribisha rasmi kwenye akaunti yako ya ${cleanOffice}. Nimewekwa hapa ili kukuelekeza kwa uwazi namna kila sehemu ya mfumo huu inavyotumika, ili ufanye kazi zako kwa ufanisi na usifanye makosa yoyote.`;
+  const introSegment: SpeechSegment = isAdmin
+    ? {
+        text: `${greetingPhrase} Mheshimiwa ${cleanName}, ${cleanTitle}. Mimi ni mwongozo wako wa sauti kutoka kwa mbunifu aliyekutengenezea mfumo huu wa UDOSO C N M S.`,
+        pauseAfterMs: 1400,
+      }
+    : {
+        text: `${greetingPhrase} Mheshimiwa ${cleanName}, ${cleanTitle} katika ${cleanOffice}. Mimi ni mwongozo wako wa sauti niliyetayarishwa na mbunifu wa mfumo huu wa UDOSO C N M S, nikikusaidia kwa utulivu kuelewa kila sehemu.`,
+        pauseAfterMs: 1450,
+      };
 
   const chapters: VoiceGuideChapter[] = [
     {
       id: 'welcome_purpose',
       orderLabel: '01',
-      title: 'Salamu Rasmi & Lengo Kuu la Mfumo',
+      title: 'Salamu Rasmi na Lengo la Mfumo',
       navTab: 'overview',
-      shortPurpose:
-        'Utambulisho wa mfumo wa UDOSO-CNMS na malengo yake ya uwazi, nidhamu ya muda, na uratibu wa pamoja.',
-      keyMistakeToAvoid:
-        'Usitumie akaunti ya kiongozi mwingine au kufanya maamuzi ya ofisi nje ya muhtasari wa mfumo.',
-      spokenText: `${formalRespectGreeting} ${introSpeakerContext} Lengo kuu la mfumo huu wa U D O S O C N M S ni kuunganisha Ofisi ya Gavana na Sekretarieti zote saba katika jukwaa moja la kidijitali. Mfumo huu unatusaidia kuhifadhi kumbukumbu za shughuli za kila siku, kuandaa matangazo rasmi yenye viwango vya chuo, kuzuia taarifa kutumwa mara mbili kwenye magroup ya wanafunzi, kuratibu vikao na mahudhurio, pamoja na kuhakikisha ripoti za kila mwezi zinawasilishwa kwa wakati bila kupoteza taarifa yoyote.`,
+      segments: [
+        introSegment,
+        {
+          text: 'Lengo kuu la kujenga mfumo huu ni kuziunganisha Ofisi ya Gavana na Sekretarieti zote saba pamoja, ili kazi za uongozi zifanyike kwa uwazi, kwa mpangilio rasmi, na bila kupoteza taarifa yoyote.',
+          pauseAfterMs: 1850,
+        },
+        {
+          text: 'Kupitia jukwaa hili, tunahifadhi matukio ya kila siku, tunaandaa matangazo yenye ubora wa chuo, tunazuia kurudia taarifa kwenye magroup ya wanafunzi, na tunakusanya ripoti za mwezi kwa wakati mmoja.',
+          pauseAfterMs: 1200,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Utangulizi na Lengo Kuu la Mfumo',
+        questionAudioText:
+          'Je, Mheshimiwa, utangulizi na lengo kuu la mfumo huu limeeleweka vizuri, au ungependa nikufafanulie zaidi?',
+        yesAckAudioText:
+          'Vizuri sana Mheshimiwa. Basi tuendelee sasa na sehemu inayofuata kwa utulivu.',
+        clarifySegments: [
+          {
+            text: 'Sawa kabisa Mheshimiwa, ngoja nikufafanulie kwa kifupi na kwa uwazi zaidi.',
+            pauseAfterMs: 950,
+          },
+          {
+            text: 'Fikiria mfumo huu kama ofisi yako ya kidijitali. Kila unachofanya kwenye ofisi yako, kuanzia matangazo, vikao, hadi shughuli za kila siku, kinarekodiwa hapa ili Katibu Mkuu na Gavana waone mchango wako kwa usawa bila makaratasi kupotea.',
+            pauseAfterMs: 1600,
+          },
+        ],
+      },
     },
     {
       id: 'overview_notifications',
       orderLabel: '02',
-      title: 'Dashibodi ya Ofisi, Wasifu & Kengele ya Arifa',
+      title: 'Dashibodi, Profaili na Arifa',
       navTab: 'overview',
-      shortPurpose:
-        'Kusoma takwimu za ofisi yako, kupokea arifa za haraka, na kuweka picha, sahihi na muhuri wako.',
-      keyMistakeToAvoid:
-        'Usipuuze alama ya kengele ya arifa juu kulia wala kuacha Profaili yako bila sahihi na picha.',
-      spokenText: `Sehemu ya kwanza unayofungua ni Dashibodi ya Ofisi. Hapa utaona salamu yako, muhtasari wa idadi ya matangazo, matukio ya mwezi uliyorekodi, viongozi wenzako wa ofisi, na hali ya ripoti yako ya mwezi. Juu kulia kuna alama ya kengele ya Arifa inayokukumbusha matangazo mapya, vikao vipya, na siku ambazo hujajaza kumbukumbu zako. Pia chini kushoto au juu kulia kwenye Profaili na Picha, hakikisha unapakia picha yako rasmi, namba ya simu, na sahihi yako mara moja tu, kwa sababu mfumo utaitumia kiotomatiki kwenye kila barua au tangazo utakaloandika.`,
+      segments: [
+        {
+          text: 'Unapoingia ndani ya mfumo, ukurasa wa kwanza unaouona ni Dashibodi ya Ofisi yako.',
+          pauseAfterMs: 950,
+        },
+        {
+          text: 'Hapa unaona muhtasari wa matangazo yako, idadi ya shughuli za mwezi ulizorekodi, pamoja na alama ya kengele ya Arifa juu kulia inayokukumbusha vikao vipya na siku ambazo bado hujajaza kumbukumbu zako.',
+          pauseAfterMs: 1900,
+        },
+        {
+          text: 'Jambo la kwanza muhimu sana: fungua sehemu ya Profaili na Picha, pakia picha yako rasmi, namba ya simu, sahihi yako, na muhuri. Ukiziweka mara moja tu, mfumo utazitumia moja kwa moja kwenye kila barua utakayoiandika.',
+          pauseAfterMs: 1200,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Dashibodi ya Ofisi na Profaili Yako',
+        questionAudioText:
+          'Je, Mheshimiwa, namna ya kutumia Dashibodi, Arifa, na kuweka Profaili imeeleweka vizuri?',
+        yesAckAudioText:
+          'Sawa kabisa Mheshimiwa, nimefurahi kusikia hivyo. Sasa tuingie kwenye kipengele cha matangazo.',
+        clarifySegments: [
+          {
+            text: 'Sawa, ngoja nilieleze hatua kwa hatua ili liwe jepesi kabisa.',
+            pauseAfterMs: 900,
+          },
+          {
+            text: 'Angalia upande wa kushoto chini au juu kulia kwenye jina lako. Ukibofya Profaili na Picha, utapata sehemu ya kuchagua picha na kuchora au kupakia sahihi yako. Ukishaihifadhi, huhitaji kuisaini tena kila unapoandika tangazo jipya.',
+            pauseAfterMs: 1650,
+          },
+        ],
+      },
     },
     {
       id: 'directives',
       orderLabel: '03',
-      title: 'Matangazo & Magroup ya WhatsApp (CRs)',
+      title: 'Matangazo kwa Magroup ya C R',
       navTab: 'directives',
-      shortPurpose:
-        'Kupakia matangazo ya picha, PDF au maandishi na kuyatuma bila kujirudia kwa CRs wa Mwaka 1, 2 na 3.',
-      keyMistakeToAvoid:
-        'Usitume tangazo kwenye group la WhatsApp bila kubofya kitufe cha kuthibitisha ndani ya mfumo — utasababisha majirudio.',
-      spokenText: `Sasa tuangalie sehemu ya Matangazo na C R s. Hapa ndipo unapotuma taarifa na matangazo kwenda kwenye magroup ya WhatsApp ya wawakilishi wa madarasa, yaani Mwaka wa Kwanza, Mwaka wa Pili, na Mwaka wa Tatu. Unaweza kupakia picha ya tangazo, faili la P D F, au kuandika ujumbe wa maandishi na kuchagua kama tangazo ni kwa viongozi wote au ofisi yako pekee. Kumbuka jambo muhimu sana: mfumo una ulinzi wa kuzuia majirudio. Kabla ya kutuma kwenye group lolote, tumia vitufe vilivyopo hapa hapa kwenye mfumo ili rekodi iweke jina lako na saa uliyotuma. Hivyo viongozi wengine wataona tayari tangazo limetumwa na hawatalirudia tena.`,
+      segments: [
+        {
+          text: 'Sasa tuangalie sehemu ya Matangazo na wawakilishi wa madarasa, yaani C R.',
+          pauseAfterMs: 950,
+        },
+        {
+          text: 'Hapa unaweza kupakia picha ya tangazo, faili la P D F, au ujumbe wa maandishi, kisha kuuchagua uwafikie viongozi wote au ofisi yako pekee.',
+          pauseAfterMs: 1750,
+        },
+        {
+          text: 'Zingatia ulinzi huu muhimu tuliouweka: unapohitaji kutuma tangazo kwenda WhatsApp ya Mwaka wa Kwanza, wa Pili, au wa Tatu, tumia vitufe vilivyopo hapa ndani ya mfumo. Mfumo unarekodi jina lako na muda uliotuma, ili kiongozi mwingine asije akarudia tangazo hilohilo.',
+          pauseAfterMs: 1200,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Utumaji wa Matangazo Bila Majirudio',
+        questionAudioText:
+          'Je, Mheshimiwa, utaratibu huu wa kutuma matangazo kwa C R bila kurudia umeeleweka vizuri?',
+        yesAckAudioText:
+          'Vizuri sana Mheshimiwa. Basi sasa tusogee kwenye Studio ya kuandaa barua na matangazo rasmi.',
+        clarifySegments: [
+          {
+            text: 'Ngoja nikupatie mfano wa wazi wa jinsi ulinzi huo unavyokusaidia.',
+            pauseAfterMs: 900,
+          },
+          {
+            text: 'Tuseme Katibu tayari ametuma tangazo kwenye group la Mwaka wa Kwanza kupitia kitufe kilichopo hapa. Naibu Katibu akiingia baadaye, ataona alama inayoonyesha tayari limetumwa na saa iliyotumwa, hivyo hatajituma mara ya pili na kuepusha fujo kwenye magroup ya wanafunzi.',
+            pauseAfterMs: 1700,
+          },
+        ],
+      },
     },
     {
       id: 'announcement_studio',
       orderLabel: '04',
-      title: 'Studio ya Tangazo Rasmi (Times New Roman 12pt)',
+      title: 'Studio ya Tangazo Rasmi',
       navTab: 'announcement_studio',
-      shortPurpose:
-        'Kuandika barua na matangazo rasmi yenye nembo za UDOM na UDOSO, sahihi, muhuri, QR code, na kupakua kurasa.',
-      keyMistakeToAvoid:
-        'Usipakue tangazo kabla ya kuhakiki kurasa zote kwenye hakikisho (Preview) wala kabla ya kuchagua sahihi na muhuri.',
-      spokenText: `Sehemu ya tatu ni Studio ya Tangazo Rasmi. Hii hutumika kuandaa barua na matangazo rasmi yenye muundo wa Chuo Kikuu cha Dodoma, yakitumia maandishi ya Times New Roman. Unachotakiwa kufanya ni kuandika kichwa cha tangazo, tarehe, na ujumbe wako. Mfumo utaweka moja kwa moja nembo za chuo na U D O S O, mstari wa rangi tano wa ofisi yako, QR code ya mawasiliano ya ofisi, sahihi yako, na muhuri wa ofisi. Ukimaliza kuandika, angalia hakikisho upande wa kulia kuhakikisha mpangilio wa ukurasa uko safi, kisha pakua kama picha au P D F tayari kwa kusambaza.`,
+      segments: [
+        {
+          text: 'Sehemu ya nne ni Studio ya Tangazo Rasmi, ambapo unaandaa barua na matangazo yenye hadhi ya Chuo Kikuu cha Dodoma.',
+          pauseAfterMs: 950,
+        },
+        {
+          text: 'Mfumo tayari umeweka fonti rasmi ya Times New Roman, nembo za Chuo na UDOSO, mstari wa rangi tano wa ofisi yako, na msimbo wa Q R kwa mawasiliano.',
+          pauseAfterMs: 1750,
+        },
+        {
+          text: 'Kazi yako ni kuandika kichwa cha tangazo, tarehe, na ujumbe wako, kisha ukague hakikisho upande wa kulia kuona kurasa zote zimekaa sawa kabla ya kupakua picha au P D F.',
+          pauseAfterMs: 1200,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Studio ya Tangazo Rasmi',
+        questionAudioText:
+          'Je, Mheshimiwa, namna ya kutengeneza tangazo rasmi hapa imeeleweka vizuri?',
+        yesAckAudioText:
+          'Hongera Mheshimiwa. Sasa tuangalie sehemu ya Vikao na Uwasilishaji Mubashara.',
+        clarifySegments: [
+          {
+            text: 'Sawa, ngoja nifafanue sehemu moja ambayo watu wengi huuliza.',
+            pauseAfterMs: 900,
+          },
+          {
+            text: 'Ikiwa barua yako ni ndefu, usijali kuhusu vipimo vya karatasi. Studio inagawanya kurasa kiotomatiki, na chini ya hakikisho unaweza kubonyeza ukurasa wa kwanza au wa pili kuhakikisha sahihi yako na muhuri zimekaa vizuri kabla hujapakua.',
+            pauseAfterMs: 1700,
+          },
+        ],
+      },
     },
     {
       id: 'meetings',
       orderLabel: '05',
-      title: 'Vikao, Agenda, Mahudhurio (QR) & Live Presentation',
+      title: 'Vikao, Mahudhurio na Live Presentation',
       navTab: 'meetings',
-      shortPurpose:
-        'Kuitisha kikao, kupakua fomu za mahudhurio, kupokea udhuru kwa QR, na kuwasilisha slides live.',
-      keyMistakeToAvoid:
-        'Usisahau kuanzisha Live Presentation na kufungua Sauti ya Kikao kama unataka wajumbe wakusikie kupitia simu zao.',
-      spokenText: `Sehemu ya nne ni Vikao na Agenda. Hapa unaweza kuitisha kikao kipya, kuweka mahali, tarehe, muda na agenda za kikao. Mfumo unakutengenezea fomu za mahudhurio za P D F au Word kiotomatiki, pamoja na QR code ya kuthibitisha mahudhurio au kutuma udhuru kwa wajumbe wasioweza kufika. Zaidi ya hapo, ndani ya kikao kuna Live Presentation ambapo unaweza kupakia PowerPoint au kuunda slides zako, kuweka kura au maswali ya moja kwa moja kwa wajumbe, na kuwasha sauti ya kikao mtandaoni ili wajumbe wakusikie na waombe ruhusa ya kuongea kwa zamu.`,
+      segments: [
+        {
+          text: 'Katika sehemu ya Vikao na Agenda, unaweza kuitisha kikao kipya kwa kuweka jina la kikao, tarehe, muda, mahali, na agenda.',
+          pauseAfterMs: 950,
+        },
+        {
+          text: 'Mfumo utakupa fomu za mahudhurio za P D F au Word, na msimbo wa Q R ambapo wajumbe wanaweza kuthibitisha mahudhurio au kuomba udhuru mtandaoni.',
+          pauseAfterMs: 1850,
+        },
+        {
+          text: 'Zaidi ya hapo, kwenye Live Presentation unaweza kupakia PowerPoint au kuunda slides zako, kupiga kura mubashara, na kuwasha sauti ya kikao mtandaoni ili wajumbe wakusikie na waombe ruhusa ya kuongea kwa zamu.',
+          pauseAfterMs: 1200,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Vikao, Mahudhurio na Live Presentation',
+        questionAudioText:
+          'Je, Mheshimiwa, kipengele hiki cha Vikao na Live Presentation kimeeleweka vizuri?',
+        yesAckAudioText:
+          'Safi sana Mheshimiwa. Sasa tuingie kwenye sehemu muhimu zaidi ya mfumo huu: Ripoti za Mwezi.',
+        clarifySegments: [
+          {
+            text: 'Ngoja nikueleze kwa utulivu hasa kuhusu Live Presentation na sauti ya kikao.',
+            pauseAfterMs: 900,
+          },
+          {
+            text: 'Unapowasha Live Presentation, unatoa Q R code moja kwa wajumbe. Wakii-scan kwenye simu zao, wanaona slides za umma pekee bila kuona madondoo yako ya siri. Na ukiwasha sauti ya kikao, maiki yako inasikika moja kwa moja kwao.',
+            pauseAfterMs: 1700,
+          },
+        ],
+      },
     },
     {
       id: 'reports',
       orderLabel: '06',
-      title: 'Kumbukumbu za Kila Siku & Ripoti za Mwezi',
+      title: 'Rekodi za Kila Siku na Ripoti za Mwezi',
       navTab: 'reports',
-      shortPurpose:
-        'Kurekodi matukio ya kila siku bila kuacha pengo, na kutuma ripoti kamili ya mwezi kabla ya muda wa mwisho.',
-      keyMistakeToAvoid:
-        'Usisubiri mwisho wa mwezi ndipo uanze kukumbuka shughuli za nyuma, na usichelewe kutuma ripoti ili kuepuka Onyo la Kuchelewesha Ripoti.',
-      spokenText: `Sehemu hii ya Ripoti za Mwezi ndiyo moyo wa uwajibikaji wetu na tafadhali izingatie kwa makini ili usifanye makosa. Ndani yake kuna vichupo viwili vikuu kwa kila ofisi. Kichupo cha kwanza ni Rekodi za Kila Siku. Kila siku hakikisha unajaza shughuli uliyofanya siku hiyo na matokeo yake, au kama siku hiyo hukufanya shughuli yoyote, bofya chaguo la Hakuna Shughuli iliyofanyika ili siku hiyo isihesabike kuwa umeisahau. Katibu Mkuu Mtendaji huweka tarehe na saa ya mwisho ya kujaza rekodi na kutuma ripoti kwa mwezi husika. Ukikamilisha rekodi zako, nenda kwenye kichupo cha pili cha Hakiki na Tuma Ripoti, kagua jedwali zima, kisha bofya Tuma Ripoti kwa Katibu Mkuu. Tafadhali kumbuka: ukichelewa kutuma baada ya tarehe na saa ya mwisho iliyowekwa, ripoti yako itafika kwa Katibu Mkuu lakini mfumo utakupa moja kwa moja Onyo la Kuchelewesha Ripoti.`,
+      segments: [
+        {
+          text: 'Hii sehemu ya Ripoti za Mwezi ndiyo moyo wa uwajibikaji wa Serikali ya Wanafunzi, hivyo naomba uisikilize kwa utulivu.',
+          pauseAfterMs: 1000,
+        },
+        {
+          text: 'Kuna vichupo viwili vikuu kwa kila ofisi. Kichupo cha kwanza ni Rekodi za Kila Siku. Kila siku jaza shughuli uliyofanya pamoja na matokeo yake, au kama hukufanya shughuli yoyote siku hiyo, bofya chaguo la Hakuna Shughuli iliyofanyika ili siku hiyo isihesabike kama pengo.',
+          pauseAfterMs: 1950,
+        },
+        {
+          text: 'Katibu Mkuu Mtendaji huweka tarehe na saa ya mwisho ya kujaza rekodi na ya kutuma ripoti. Ukikamilisha, nenda kwenye kichupo cha pili cha Hakiki na Tuma Ripoti. Kumbuka: ukichelewa kutuma baada ya saa ya mwisho iliyowekwa, ripoti itafika kwa Katibu Mkuu lakini mfumo utakupa moja kwa moja Onyo la Kuchelewesha Ripoti.',
+          pauseAfterMs: 1250,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Rekodi za Kila Siku na Onyo la Kuchelewa Ripoti',
+        questionAudioText:
+          'Je, Mheshimiwa, utaratibu wa kujaza rekodi za kila siku na muda wa mwisho wa ripoti umeeleweka vizuri?',
+        yesAckAudioText:
+          'Nimefurahi sana kusikia hivyo Mheshimiwa. Sasa tuangalie kipengele cha Pongezi na mambo muhimu ya kuzingatia.',
+        clarifySegments: [
+          {
+            text: 'Sawa kabisa, ngoja nirudie kwa mfano rahisi ili usisahau kamwe.',
+            pauseAfterMs: 900,
+          },
+          {
+            text: 'Tuseme Katibu Mkuu ameweka mwisho wa kutuma ripoti kuwa tarehe ishirini na nne saa nane mchana. Ukijaza matukio yako kila siku jioni kwa dakika mbili tu, ukifika tarehe ishirini na nne unakagua tu na kubofya Tuma Ripoti ndani ya muda, hivyo huepuki kabisa onyo la kuchelewa.',
+            pauseAfterMs: 1750,
+          },
+        ],
+      },
     },
     {
       id: 'congrats_profile',
       orderLabel: '07',
-      title: 'Studio ya Pongezi & Mambo Muhimu ya Kuepuka',
+      title: 'Studio ya Pongezi na Muhtasari wa Mwisho',
       navTab: 'congrats',
-      shortPurpose:
-        'Kutengeneza kadi za Birthday na Pongezi pamoja na kanuni kuu za kuepuka makosa ya kiutendaji.',
-      keyMistakeToAvoid:
-        'Epuka kutoa kadi yenye jina lililokosewa au taarifa ambazo hazijakaguliwa na ofisi husika.',
-      spokenText: `Sehemu ya Pongezi na Birthday inakuwezesha kutengeneza kadi za heri ya kuzaliwa, pongezi za ufaulu, au shukrani kwa kutumia rangi tatu maalumu za sekretarieti yako. Chagua picha ya mhusika, andika jina na ujumbe mfupi wa heshima, kisha pakua picha safi ya kadi yako. Mwisho kabisa, Mheshimiwa ${cleanName}, ili mambo yote yaende sawa kila wakati, zingatia mambo manne: kwanza, jaza rekodi yako ya shughuli kila siku bila kuchelewa; pili, tumia vitufe vya mfumo kutuma matangazo kwa C R s ili kuzuia majirudio; tatu, pakia picha, sahihi na muhuri wako kwenye Profaili mapema; na nne, ukikwama popote, tumia sanduku la kuniuliza swali hapa chini nami nitakujibu na kukuelekeza kwa sauti mara moja.`,
+      segments: [
+        {
+          text: 'Katika Studio ya Pongezi na Birthday, unaweza kutengeneza kadi za heri ya kuzaliwa, pongezi za ufaulu, au shukrani zikiwa na rangi tatu maalumu za sekretarieti yako.',
+          pauseAfterMs: 1700,
+        },
+        {
+          text: `Mwisho kabisa, Mheshimiwa ${cleanName}, kumbuka mambo matatu makuu: jaza shughuli zako kila siku bila kuacha pengo, tumia vitufe vya mfumo unapotuma matangazo kwa C R ili kuzuia majirudio, na pakia picha na sahihi yako mapema kwenye Profaili.`,
+          pauseAfterMs: 1200,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Studio ya Pongezi na Kanuni Kuu',
+        questionAudioText:
+          'Je, Mheshimiwa, maelezo haya ya mwisho na kadi za pongezi yameeleweka vizuri?',
+        yesAckAudioText: isAdmin
+          ? 'Vizuri sana Mheshimiwa Katibu Mkuu. Sasa tuangalie sura yako maalumu ya Admin na Udhibiti Mkuu.'
+          : 'Hongera sana Mheshimiwa! Umekamilisha mwongozo wote kwa ufanisi. Ukikwama popote, tumia sehemu ya kuuliza swali hapa chini wakati wowote.',
+        clarifySegments: [
+          {
+            text: 'Sawa Mheshimiwa, ngoja nikuongezee dokezo moja rahisi kuhusu kadi za pongezi.',
+            pauseAfterMs: 900,
+          },
+          {
+            text: 'Chagua picha ya mhusika aliye wazi, andika jina lake kwa usahihi na ujumbe mfupi wa heshima, kisha pakua picha safi ya kadi. Kama una swali jingine lolote baada ya hapa, bonyeza tu kitufe cha kuuliza swali kwa sauti au maandishi.',
+            pauseAfterMs: 1650,
+          },
+        ],
+      },
     },
   ];
 
@@ -131,14 +323,40 @@ export function buildPersonalizedVoiceGuideChapters(params: {
     chapters.push({
       id: 'admin_control',
       orderLabel: '08',
-      title: 'Admin, Nembo Kuu & Udhibiti wa Katibu Mkuu',
+      title: 'Udhibiti Mkuu wa Katibu Mkuu (Admin)',
       navTab: 'admin',
-      shortPurpose:
-        'Kusimamia nembo kuu, viungo vya WhatsApp, viongozi, na kuchuja au kuunganisha ripoti zote 8.',
-      keyMistakeToAvoid:
-        'Hakikisha tarehe na saa ya mwisho ya mwezi zimesetiwa kabla ya tarehe 20 ili viongozi wote wapate arifa kwa usawa.',
       adminOnly: true,
-      spokenText: `Kwa nafasi yako ya Msimamizi Mkuu katika kichupo cha Admin na Nembo Kuu, unaweza kubadilisha nembo kuu za Chuo Kikuu na U D O S O, kuweka anuani rasmi ya mfumo, kusimamia viungo vya magroup ya WhatsApp ya viongozi na C R s, pamoja na kuidhinisha au kufunga akaunti za viongozi. Pia kwenye menyu ya pembeni unaweza kubadilisha na kukagua dashibodi ya ofisi yoyote kati ya ofisi zote nane. Kwenye Ripoti za Mwezi kichupo cha tatu, unaweza kuweka tarehe na saa ya mwisho ya kujaza rekodi na kutuma ripoti kwa mwezi mzima, kuchuja ofisi zilizotuma ndani ya muda au zilizochelewa na kupewa onyo, na hatimaye kuunganisha ripoti kuu ya mwezi mmoja.`,
+      segments: [
+        {
+          text: 'Sasa Mheshimiwa Katibu Mkuu Mtendaji, hii ni sehemu yako binafsi ya udhibiti mkuu wa mfumo mzima.',
+          pauseAfterMs: 950,
+        },
+        {
+          text: 'Ndani ya kichupo cha Admin na Nembo Kuu, unaweza kubadilisha nembo za chuo na UDOSO, kusimamia viungo vya magroup ya WhatsApp ya viongozi na C R, pamoja na kuidhinisha akaunti mpya za viongozi.',
+          pauseAfterMs: 1850,
+        },
+        {
+          text: 'Na ukiingia kwenye Ripoti za Mwezi kichupo cha tatu, unaweza kuweka na kubadilisha tarehe na saa ya mwisho ya rekodi za kila siku na ripoti, kuchuja ofisi zilizotuma ndani ya muda au zilizochelewa na kupewa onyo, na kuunganisha ripoti kuu ya mwezi mmoja.',
+          pauseAfterMs: 1200,
+        },
+      ],
+      checkpoint: {
+        topicLabel: 'Udhibiti Mkuu wa Katibu Mkuu',
+        questionAudioText:
+          'Je, Mheshimiwa Katibu Mkuu, zana zako za usimamizi na udhibiti wa ripoti zimeeleweka vizuri?',
+        yesAckAudioText:
+          'Basi hongera sana Mheshimiwa Katibu Mkuu Mtendaji. Mfumo wote uko mikononi mwako sasa, na ukihitaji ushauri wowote uliza tu swali hapa chini.',
+        clarifySegments: [
+          {
+            text: 'Sawa Mheshimiwa, ngoja nikuonyeshe sehemu ya haraka zaidi ya kubadilisha muda wa mwisho.',
+            pauseAfterMs: 900,
+          },
+          {
+            text: 'Ukifungua Ripoti za Mwezi, pale juu kwenye bango la ratiba kuna kitufe cha Hariri Tarehe na Muda wa Mwisho. Ukibofya tu, unachagua tarehe na saa ya kujaza matukio na ya kutuma ripoti mara moja kwa ofisi zote nane.',
+            pauseAfterMs: 1700,
+          },
+        ],
+      },
     });
   }
 

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
   Headphones,
+  HelpCircle,
   Loader2,
-  MessageSquare,
+  Mic,
+  MicOff,
   Pause,
   Play,
   RotateCcw,
@@ -15,12 +17,15 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { buildPersonalizedVoiceGuideChapters } from '../data/voiceGuideScripts';
+import {
+  buildPersonalizedVoiceGuideChapters,
+  type SpeechSegment,
+} from '../data/voiceGuideScripts';
 import {
   askSwahiliGuideBot,
+  askSwahiliGuideBotByVoice,
   SwahiliVoicePlayer,
   type VoicePersona,
-  type VoicePlaybackEngine,
   type VoicePlaybackStatus,
 } from '../lib/voiceGuideClient';
 import type { NavTab } from './OverviewDashboard';
@@ -36,6 +41,13 @@ interface SwahiliVoiceGuideBotProps {
   activeTab: NavTab;
   onNavigate: (tab: NavTab) => void;
 }
+
+type CheckpointPhase =
+  | 'none'
+  | 'asking_question'
+  | 'awaiting_reply'
+  | 'explaining_more'
+  | 'transitioning';
 
 const QUICK_QUESTIONS: string[] = [
   'Nifanyeje kurekodi tukio la kila siku?',
@@ -73,26 +85,41 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
 
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [continuousTour, setContinuousTour] = useState(true);
+  const [askCheckpoints, setAskCheckpoints] = useState(true);
   const [syncTabsWithAudio, setSyncTabsWithAudio] = useState(true);
   const [voicePersona, setVoicePersona] = useState<VoicePersona>('Charon');
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [playbackRate, setPlaybackRate] = useState<number>(0.95);
   const [playbackStatus, setPlaybackStatus] = useState<VoicePlaybackStatus>('idle');
-  const [activeEngine, setActiveEngine] = useState<VoicePlaybackEngine | null>(null);
-  const [engineNote, setEngineNote] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [segmentProgress, setSegmentProgress] = useState<{ current: number; total: number }>({
+    current: 0,
+    total: 0,
+  });
+  const [checkpointPhase, setCheckpointPhase] = useState<CheckpointPhase>('none');
   const [speakingCustomAnswer, setSpeakingCustomAnswer] = useState(false);
 
   const [questionInput, setQuestionInput] = useState('');
   const [askingBot, setAskingBot] = useState(false);
-  const [qaReply, setQaReply] = useState<{ question: string; answer: string } | null>(null);
+  const [lastAnswerAudio, setLastAnswerAudio] = useState<{
+    questionLabel: string;
+    segments: SpeechSegment[];
+  } | null>(null);
   const [qaError, setQaError] = useState<string | null>(null);
 
+  // Voice recording for spoken questions
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const [recordingQuestion, setRecordingQuestion] = useState(false);
+
   const continuousRef = useRef(continuousTour);
+  const askCheckpointsRef = useRef(askCheckpoints);
   const syncTabsRef = useRef(syncTabsWithAudio);
   const voiceRef = useRef(voicePersona);
   const rateRef = useRef(playbackRate);
   const chaptersRef = useRef(chapters);
 
   continuousRef.current = continuousTour;
+  askCheckpointsRef.current = askCheckpoints;
   syncTabsRef.current = syncTabsWithAudio;
   voiceRef.current = voicePersona;
   rateRef.current = playbackRate;
@@ -100,40 +127,68 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
 
   const currentChapter = chapters[selectedIndex] || chapters[0];
 
+  const handleAudioStatus = useCallback((st: VoicePlaybackStatus, detail?: string) => {
+    setPlaybackStatus(st);
+    if (st === 'error' && detail) {
+      setStatusError(detail);
+    } else if (st === 'playing' || st === 'loading') {
+      setStatusError(null);
+    }
+  }, []);
+
   const playChapterAtIndex = useCallback(
     (idx: number, navigateNow = true) => {
       const list = chaptersRef.current;
       const target = list[idx];
       if (!target || !playerRef.current) return;
 
+      playerRef.current.unlockAudioContextSync();
       setSelectedIndex(idx);
       setSpeakingCustomAnswer(false);
-      setEngineNote(null);
+      setCheckpointPhase('none');
+      setStatusError(null);
 
       if (navigateNow && syncTabsRef.current) {
         onNavigate(target.navTab);
       }
 
-      void playerRef.current.play({
-        text: target.spokenText,
+      void playerRef.current.playSequence({
+        segments: target.segments,
         voiceName: voiceRef.current,
         playbackRate: rateRef.current,
-        onStatusChange: (st) => setPlaybackStatus(st),
-        onEngineResolved: (eng, note) => {
-          setActiveEngine(eng);
-          setEngineNote(note || null);
-        },
+        onStatusChange: handleAudioStatus,
+        onSegmentChange: (current, total) => setSegmentProgress({ current: current + 1, total }),
         onEnded: () => {
+          if (askCheckpointsRef.current && target.checkpoint) {
+            setCheckpointPhase('asking_question');
+            void playerRef.current?.playSequence({
+              segments: [
+                {
+                  text: target.checkpoint.questionAudioText,
+                  pauseAfterMs: 0,
+                  styleHint: 'Warm inquisitive gentle question asking if the listener understood clearly.',
+                },
+              ],
+              voiceName: voiceRef.current,
+              playbackRate: rateRef.current,
+              onStatusChange: handleAudioStatus,
+              onEnded: () => {
+                setCheckpointPhase('awaiting_reply');
+              },
+            });
+            return;
+          }
+
           if (continuousRef.current && idx + 1 < list.length) {
             playChapterAtIndex(idx + 1, true);
           }
         },
       });
     },
-    [onNavigate],
+    [onNavigate, handleAudioStatus],
   );
 
-  // When triggered from dashboard "Sikiliza Maelekezo" CTA button, start immediately inside click turn
+  // Triggered from dashboard CTA button inside click turn
   const lastSignalRef = useRef(0);
   useEffect(() => {
     if (autoStartTourSignal > 0 && autoStartTourSignal !== lastSignalRef.current) {
@@ -146,7 +201,14 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
   useEffect(() => {
     const player = playerRef.current;
     return () => {
-      player?.stop(true);
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // ignore
+      }
+      player?.dispose();
     };
   }, []);
 
@@ -154,10 +216,13 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
     playerRef.current?.stop();
     setPlaybackStatus('idle');
     setSpeakingCustomAnswer(false);
+    setCheckpointPhase('none');
+    setSegmentProgress({ current: 0, total: 0 });
   };
 
   const handleTogglePlayPause = () => {
-    if (playbackStatus === 'playing') {
+    playerRef.current?.unlockAudioContextSync();
+    if (playbackStatus === 'playing' || playbackStatus === 'pausing') {
       playerRef.current?.pause();
       return;
     }
@@ -175,10 +240,80 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
     playChapterAtIndex(targetIdx, false);
   };
 
+  const handleCheckpointYes = () => {
+    const target = chapters[selectedIndex];
+    if (!target || !playerRef.current) return;
+    playerRef.current.unlockAudioContextSync();
+    setCheckpointPhase('transitioning');
+
+    const hasNext = selectedIndex + 1 < chapters.length;
+    void playerRef.current.playSequence({
+      segments: [
+        {
+          text: target.checkpoint.yesAckAudioText,
+          pauseAfterMs: hasNext ? 1100 : 0,
+        },
+      ],
+      voiceName: voiceRef.current,
+      playbackRate: rateRef.current,
+      onStatusChange: handleAudioStatus,
+      onEnded: () => {
+        setCheckpointPhase('none');
+        if (hasNext) {
+          playChapterAtIndex(selectedIndex + 1, true);
+        }
+      },
+    });
+  };
+
+  const handleCheckpointExplainMore = () => {
+    const target = chapters[selectedIndex];
+    if (!target || !playerRef.current) return;
+    playerRef.current.unlockAudioContextSync();
+    setCheckpointPhase('explaining_more');
+
+    void playerRef.current.playSequence({
+      segments: target.checkpoint.clarifySegments,
+      voiceName: voiceRef.current,
+      playbackRate: rateRef.current,
+      onStatusChange: handleAudioStatus,
+      onSegmentChange: (current, total) => setSegmentProgress({ current: current + 1, total }),
+      onEnded: () => {
+        setCheckpointPhase('awaiting_reply');
+      },
+    });
+  };
+
+  const playAnswerAudioSegments = useCallback(
+    (label: string, segments: SpeechSegment[]) => {
+      if (!playerRef.current) return;
+      playerRef.current.unlockAudioContextSync();
+      setLastAnswerAudio({ questionLabel: label, segments });
+      setSpeakingCustomAnswer(true);
+      setCheckpointPhase('none');
+      setContinuousTour(false);
+
+      void playerRef.current.playSequence({
+        segments,
+        voiceName: voiceRef.current,
+        playbackRate: rateRef.current,
+        onStatusChange: (st, detail) => {
+          handleAudioStatus(st, detail);
+          if (st === 'idle') setSpeakingCustomAnswer(false);
+        },
+        onSegmentChange: (current, total) => setSegmentProgress({ current: current + 1, total }),
+      });
+    },
+    [handleAudioStatus],
+  );
+
   const handleAskQuestion = async (rawQuestion?: string) => {
     const q = (rawQuestion ?? questionInput).trim();
     if (!q || askingBot) return;
 
+    // Unlock AudioContext immediately on click before awaiting server
+    playerRef.current?.unlockAudioContextSync();
+    playerRef.current?.stop(true);
     setAskingBot(true);
     setQaError(null);
     if (!rawQuestion) {
@@ -198,31 +333,129 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
 
     setAskingBot(false);
 
-    if (result.error || !result.answer) {
-      setQaError(result.error || 'Imeshindwa kupata jibu.');
+    if (result.error || !result.segments || result.segments.length === 0) {
+      setQaError(result.error || 'Imeshindwa kupata jibu la sauti.');
       return;
     }
 
-    setQaReply({ question: q, answer: result.answer });
-    setSpeakingCustomAnswer(true);
-    setContinuousTour(false);
-
-    void playerRef.current?.play({
-      text: result.answer,
-      voiceName: voiceRef.current,
-      playbackRate: rateRef.current,
-      onStatusChange: (st) => {
-        setPlaybackStatus(st);
-        if (st === 'idle') setSpeakingCustomAnswer(false);
-      },
-      onEngineResolved: (eng, note) => {
-        setActiveEngine(eng);
-        setEngineNote(note || null);
-      },
-    });
+    playAnswerAudioSegments(q, result.segments);
   };
 
-  const isBusySpeaking = playbackStatus === 'playing' || playbackStatus === 'loading';
+  const handleToggleVoiceRecord = async () => {
+    if (askingBot) return;
+
+    if (recordingQuestion && mediaRecorderRef.current) {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        setRecordingQuestion(false);
+      }
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setQaError('Kivinjari hiki hakiauni kurekodi swali la sauti. Andika swali hapo chini.');
+      return;
+    }
+
+    playerRef.current?.unlockAudioContextSync();
+    playerRef.current?.stop(true);
+    setQaError(null);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      recordedChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        setRecordingQuestion(false);
+        stream.getTracks().forEach((t) => t.stop());
+
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(recordedChunksRef.current, { type: mimeType });
+        if (blob.size < 600) {
+          setQaError('Sauti haikurekodiwa kwa muda wa kutosha. Shikilia sekunde chache ukiongea.');
+          return;
+        }
+
+        setAskingBot(true);
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          const resultStr = typeof reader.result === 'string' ? reader.result : '';
+          const base64 = resultStr.includes(',') ? resultStr.split(',')[1] : '';
+          if (!base64) {
+            setAskingBot(false);
+            setQaError('Imeshindwa kusoma sauti iliyorekodiwa.');
+            return;
+          }
+
+          const activeSectionLabel =
+            chapters.find((c) => c.navTab === activeTab)?.title || 'Dashibodi ya Ofisi';
+
+          const reply = await askSwahiliGuideBotByVoice({
+            audioBase64: base64,
+            mimeType,
+            leaderName: fullName,
+            leaderTitle: title,
+            officeName,
+            currentSection: activeSectionLabel,
+          });
+
+          setAskingBot(false);
+          if (reply.error || !reply.segments || reply.segments.length === 0) {
+            setQaError(reply.error || 'Imeshindwa kujibu swali lako la sauti.');
+            return;
+          }
+          playAnswerAudioSegments('Swali Lako la Sauti', reply.segments);
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecordingQuestion(true);
+    } catch {
+      setRecordingQuestion(false);
+      setQaError('Ruhusu kipaza sauti (Microphone) kwenye kivinjari chako ili uulize kwa sauti.');
+    }
+  };
+
+  const isBusySpeaking =
+    playbackStatus === 'playing' ||
+    playbackStatus === 'loading' ||
+    playbackStatus === 'pausing';
+
+  const statusHeadline =
+    playbackStatus === 'loading'
+      ? 'Inaandaa sauti halisi ya mshauri...'
+      : playbackStatus === 'playing'
+        ? speakingCustomAnswer
+          ? 'Mshauri anajibu swali lako kwa sauti...'
+          : checkpointPhase === 'asking_question'
+            ? 'Mshauri anakuuliza swali...'
+            : checkpointPhase === 'explaining_more'
+              ? 'Anafafanua zaidi kwa utulivu...'
+              : 'Mbunifu wa mfumo anaeleza kwa sauti...'
+        : playbackStatus === 'pausing'
+          ? 'Anatulia kidogo ili upumue...'
+          : playbackStatus === 'paused'
+            ? 'Sauti imesimamishwa muda'
+            : checkpointPhase === 'awaiting_reply'
+              ? 'Anasubiri uthibitishe kama umeelewa'
+              : 'Tayari kusikiliza maelekezo kwa sauti';
 
   return (
     <>
@@ -237,14 +470,14 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
             <Headphones className="w-4 h-4 text-amber-300 shrink-0" />
             <span>
               {isBusySpeaking
-                ? `Inasoma (${currentChapter.orderLabel}/${String(chapters.length).padStart(2, '0')})`
+                ? `Inasikika (${currentChapter.orderLabel}/${String(chapters.length).padStart(2, '0')})`
                 : 'Msaidizi wa Sauti'}
             </span>
           </button>
         </div>
       )}
 
-      {/* Slide-Over Voice Guide Drawer */}
+      {/* Slide-Over Pure-Audio Voice Mentor Drawer */}
       {open && (
         <div className="fixed inset-0 z-50 flex justify-end print:hidden">
           <div
@@ -260,7 +493,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
             <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50">
               <div className="min-w-0 space-y-1">
                 <p className="text-xs font-semibold text-blue-900">
-                  Msaidizi wa Sauti · Kwa Niaba ya Katibu Mkuu Mtendaji
+                  Mwongozo wa Sauti · Mbunifu wa Mfumo UDOSO-CNMS
                 </p>
                 <h2 className="text-base font-bold text-slate-900 truncate">
                   Mheshimiwa {fullName}
@@ -327,9 +560,9 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       {playbackStatus === 'loading' ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Inaandaa Sauti...
+                          Inaandaa...
                         </>
-                      ) : playbackStatus === 'playing' ? (
+                      ) : playbackStatus === 'playing' || playbackStatus === 'pausing' ? (
                         <>
                           <Pause className="w-3.5 h-3.5" />
                           Simamisha Muda
@@ -342,7 +575,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       ) : (
                         <>
                           <Volume2 className="w-3.5 h-3.5" />
-                          Soma Sura Hii
+                          Sikiliza Sura Hii
                         </>
                       )}
                     </button>
@@ -359,7 +592,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       <ChevronRight className="w-4 h-4" />
                     </button>
 
-                    {playbackStatus !== 'idle' && (
+                    {(playbackStatus !== 'idle' || checkpointPhase !== 'none') && (
                       <button
                         type="button"
                         onClick={handleStopAudio}
@@ -371,37 +604,63 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                     )}
                   </div>
 
-                  {/* Voice & Speed Selector */}
+                  {/* Voice & Calm Speed Selector */}
                   <div className="flex items-center gap-1.5">
                     <select
                       value={voicePersona}
-                      onChange={(e) => setVoicePersona(e.target.value as VoicePersona)}
-                      aria-label="Chagua aina ya sauti"
+                      onChange={(e) => {
+                        const nextVoice = e.target.value as VoicePersona;
+                        setVoicePersona(nextVoice);
+                        voiceRef.current = nextVoice;
+                        if (isBusySpeaking || playbackStatus === 'paused') {
+                          if (speakingCustomAnswer && lastAnswerAudio) {
+                            playAnswerAudioSegments(
+                              lastAnswerAudio.questionLabel,
+                              lastAnswerAudio.segments,
+                            );
+                          } else {
+                            playChapterAtIndex(selectedIndex, false);
+                          }
+                        }
+                      }}
+                      aria-label="Chagua sauti"
                       className="px-2.5 py-2 min-h-[40px] text-xs border border-slate-200 rounded-lg bg-white text-slate-800"
                     >
-                      <option value="Charon">Sauti ya Kiume</option>
-                      <option value="Kore">Sauti ya Kike</option>
+                      <option value="Charon">Sauti ya Kiume (Nzito &amp; Tulivu)</option>
+                      <option value="Kore">Sauti ya Kike (Nyororo &amp; Wazi)</option>
+                      <option value="Puck">Sauti ya Kiume (Changamfu)</option>
+                      <option value="Zephyr">Sauti ya Kike (Ya Upole)</option>
                     </select>
                     <select
                       value={String(playbackRate)}
                       onChange={(e) => {
-                        const rate = Number(e.target.value) || 1;
+                        const rate = Number(e.target.value) || 0.95;
                         setPlaybackRate(rate);
+                        rateRef.current = rate;
                         playerRef.current?.setPlaybackRate(rate);
                       }}
-                      aria-label="Kasi ya sauti"
+                      aria-label="Kasi ya mazungumzo"
                       className="px-2 py-2 min-h-[40px] text-xs font-mono-tabular border border-slate-200 rounded-lg bg-white text-slate-800"
                     >
-                      <option value="0.9">0.9x</option>
-                      <option value="1">1.0x</option>
-                      <option value="1.1">1.1x</option>
+                      <option value="0.85">Polepole</option>
+                      <option value="0.95">Kawaida</option>
+                      <option value="1.05">Haraka Kiasi</option>
                     </select>
                   </div>
                 </div>
 
                 {/* Preferences */}
-                <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-700">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                <div className="space-y-1.5 pt-1 text-xs text-slate-700">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={askCheckpoints}
+                      onChange={(e) => setAskCheckpoints(e.target.checked)}
+                    />
+                    <span>Uliza kama nimeelewa kabla ya kuendelea sura ijayo</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={continuousTour}
@@ -410,7 +669,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                     <span>Endelea sura inayofuata moja kwa moja</span>
                   </label>
 
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={syncTabsWithAudio}
@@ -419,93 +678,143 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                     <span>Fungua sehemu husika kwenye skrini</span>
                   </label>
                 </div>
-
-                {(activeEngine || engineNote) && (
-                  <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                    {activeEngine === 'studio'
-                      ? 'Sauti Rasmi ya Kiswahili iko hewani.'
-                      : engineNote || 'Sauti ya Kivinjari iko hewani.'}
-                  </div>
-                )}
               </section>
 
-              {/* Current Chapter Script & Mistake Guard */}
-              <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/70">
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 font-mono-tabular">
+              {/* Audio-Only Studio Stage (NO spoken script text visible!) */}
+              <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-950 text-white">
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular">
                   <span>
                     Sura {currentChapter.orderLabel} / {String(chapters.length).padStart(2, '0')}
+                    {segmentProgress.total > 0
+                      ? ` · Kipande ${segmentProgress.current}/${segmentProgress.total}`
+                      : ''}
                   </span>
                   <button
                     type="button"
                     onClick={() => onNavigate(currentChapter.navTab)}
-                    className="font-sans font-semibold text-blue-900 hover:underline whitespace-nowrap shrink-0"
+                    className="font-sans font-semibold text-amber-300 hover:underline whitespace-nowrap shrink-0"
                   >
-                    Nenda Kwenye Sehemu Hii
+                    Fungua Ukurasa Huu
                   </button>
                 </div>
 
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-white">
                   {currentChapter.orderLabel}. {currentChapter.title}
                 </h3>
 
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {currentChapter.shortPurpose}
-                </p>
-
-                <div className="bg-white border border-slate-200 rounded-lg p-3 text-xs text-slate-800 leading-relaxed">
-                  {currentChapter.spokenText}
-                </div>
-
-                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-2 text-xs text-amber-950">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">Epuka Kosa Hili: </span>
-                    {currentChapter.keyMistakeToAvoid}
+                {/* Subtle Live Audio Wave Indicator */}
+                <div className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-lg px-3.5 py-2.5">
+                  <div className="flex items-end gap-1 h-4 shrink-0" aria-hidden="true">
+                    <span
+                      className={`w-1 rounded-full transition-all ${
+                        playbackStatus === 'playing'
+                          ? 'h-4 bg-emerald-400 animate-pulse'
+                          : playbackStatus === 'pausing'
+                            ? 'h-2 bg-amber-300'
+                            : 'h-1.5 bg-slate-500'
+                      }`}
+                    />
+                    <span
+                      className={`w-1 rounded-full transition-all ${
+                        playbackStatus === 'playing'
+                          ? 'h-3 bg-emerald-300 animate-pulse'
+                          : playbackStatus === 'pausing'
+                            ? 'h-2 bg-amber-300'
+                            : 'h-2.5 bg-slate-500'
+                      }`}
+                    />
+                    <span
+                      className={`w-1 rounded-full transition-all ${
+                        playbackStatus === 'playing'
+                          ? 'h-4 bg-emerald-400 animate-pulse'
+                          : playbackStatus === 'pausing'
+                            ? 'h-2 bg-amber-300'
+                            : 'h-1 bg-slate-500'
+                      }`}
+                    />
                   </div>
+                  <p className="text-xs text-slate-200 font-medium">{statusHeadline}</p>
                 </div>
-              </section>
 
-              {/* Full Chapter Menu */}
-              <section className="space-y-2">
-                <h3 className="text-xs font-bold text-slate-700">
-                  Orodha ya Mafunzo ya Mfumo Mzima ({chapters.length})
-                </h3>
-                <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
-                  {chapters.map((ch, idx) => {
-                    const isSelected = idx === selectedIndex && !speakingCustomAnswer;
-                    return (
+                {statusError && (
+                  <div className="bg-rose-950/70 border border-rose-500/40 rounded-lg px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
+                    <span>{statusError}</span>
+                    <button
+                      type="button"
+                      onClick={() => playChapterAtIndex(selectedIndex, false)}
+                      className="px-2.5 py-1 text-[11px] font-bold bg-amber-400 text-slate-950 rounded-md shrink-0"
+                    >
+                      Jaribu Tena
+                    </button>
+                  </div>
+                )}
+
+                {/* Interactive Comprehension Checkpoint Card */}
+                {checkpointPhase === 'awaiting_reply' && (
+                  <div className="bg-blue-900/60 border border-blue-400/40 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-start gap-2">
+                      <HelpCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-bold text-white">
+                          Je, kipengele hiki kimeeleweka?
+                        </p>
+                        <p className="text-[11px] text-blue-100">
+                          {currentChapter.checkpoint.topicLabel}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
-                        key={ch.id}
                         type="button"
-                        onClick={() => playChapterAtIndex(idx, true)}
-                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
-                          isSelected
-                            ? 'bg-blue-50 text-blue-950'
-                            : 'hover:bg-slate-50 text-slate-800'
-                        }`}
+                        onClick={handleCheckpointYes}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg"
                       >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold truncate">
-                            {ch.orderLabel}. {ch.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 truncate">{ch.shortPurpose}</p>
-                        </div>
-                        <Volume2
-                          className={`w-4 h-4 shrink-0 ${
-                            isSelected && isBusySpeaking ? 'text-blue-900' : 'text-slate-400'
-                          }`}
-                        />
+                        <CheckCircle2 className="w-4 h-4" />
+                        Ndiyo, Nimeelewa
                       </button>
-                    );
-                  })}
-                </div>
+
+                      <button
+                        type="button"
+                        onClick={handleCheckpointExplainMore}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-bold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-lg"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
+                        Bado, Fafanua Zaidi
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
 
-              {/* Interactive Ask-the-Bot Voice Section */}
+              {/* Interactive Audio-Only Question & Answer */}
               <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-white">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                  <MessageSquare className="w-4 h-4 text-blue-900" />
-                  <span>Uliza Swali Lolote Kuhusu Mfumo (Litajibiwa Kwa Sauti)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900">
+                    Uliza Swali (Utajibiwa Kwa Sauti Pekee)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={askingBot}
+                    onClick={() => void handleToggleVoiceRecord()}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg min-h-[36px] ${
+                      recordingQuestion
+                        ? 'bg-rose-600 text-white animate-pulse'
+                        : 'bg-blue-50 text-blue-900 border border-blue-200 hover:bg-blue-100'
+                    } disabled:opacity-50`}
+                  >
+                    {recordingQuestion ? (
+                      <>
+                        <MicOff className="w-3.5 h-3.5" />
+                        Maliza &amp; Tuma Sauti
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-3.5 h-3.5" />
+                        Ongea Swali
+                      </>
+                    )}
+                  </button>
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -513,7 +822,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                     <button
                       key={q}
                       type="button"
-                      disabled={askingBot}
+                      disabled={askingBot || recordingQuestion}
                       onClick={() => void handleAskQuestion(q)}
                       className="text-left px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 disabled:opacity-50"
                     >
@@ -538,7 +847,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                   />
                   <button
                     type="submit"
-                    disabled={askingBot || questionInput.trim().length < 2}
+                    disabled={askingBot || recordingQuestion || questionInput.trim().length < 2}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {askingBot ? (
@@ -556,39 +865,69 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                   </p>
                 )}
 
-                {qaReply && (
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-700">
-                        Swali: {qaReply.question}
+                {/* Audio-ONLY Q&A Answer Control (NO answer text rendered!) */}
+                {lastAnswerAudio && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <Volume2
+                        className={`w-4 h-4 shrink-0 ${
+                          speakingCustomAnswer && isBusySpeaking
+                            ? 'text-emerald-700 animate-pulse'
+                            : 'text-blue-900'
+                        }`}
+                      />
+                      <span className="font-semibold text-slate-800 truncate">
+                        Jibu la Sauti: {lastAnswerAudio.questionLabel}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSpeakingCustomAnswer(true);
-                          void playerRef.current?.play({
-                            text: qaReply.answer,
-                            voiceName: voiceRef.current,
-                            playbackRate: rateRef.current,
-                            onStatusChange: (st) => {
-                              setPlaybackStatus(st);
-                              if (st === 'idle') setSpeakingCustomAnswer(false);
-                            },
-                            onEngineResolved: (eng, note) => {
-                              setActiveEngine(eng);
-                              setEngineNote(note || null);
-                            },
-                          });
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-900 hover:underline whitespace-nowrap shrink-0"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        Rudia Sauti
-                      </button>
                     </div>
-                    <p className="text-slate-900 leading-relaxed">{qaReply.answer}</p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        playAnswerAudioSegments(
+                          lastAnswerAudio.questionLabel,
+                          lastAnswerAudio.segments,
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-900 hover:underline whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Rudia Jibu
+                    </button>
                   </div>
                 )}
+              </section>
+
+              {/* Full Chapter Menu (Titles Only — NO Scripts Visible!) */}
+              <section className="space-y-2">
+                <h3 className="text-xs font-bold text-slate-700">
+                  Orodha ya Sura za Mwongozo ({chapters.length})
+                </h3>
+                <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  {chapters.map((ch, idx) => {
+                    const isSelected = idx === selectedIndex && !speakingCustomAnswer;
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => playChapterAtIndex(idx, true)}
+                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                          isSelected
+                            ? 'bg-blue-50 text-blue-950'
+                            : 'hover:bg-slate-50 text-slate-800'
+                        }`}
+                      >
+                        <p className="text-xs font-semibold truncate">
+                          {ch.orderLabel}. {ch.title}
+                        </p>
+                        <Volume2
+                          className={`w-4 h-4 shrink-0 ${
+                            isSelected && isBusySpeaking ? 'text-blue-900' : 'text-slate-400'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
               </section>
             </div>
           </aside>
