@@ -30,8 +30,14 @@ export const LoginGate: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-3 sm:p-6 md:p-10">
-      <div className="max-w-3xl w-full mx-auto my-auto bg-white border border-slate-200 rounded-xl overflow-hidden">
+    <div className="min-h-screen bg-[#F3F6FB] relative flex flex-col justify-between p-3 sm:p-6 md:p-10 overflow-hidden">
+      {/* Subtle authoritative Royal Navy architectural upper frame */}
+      <div
+        className="absolute inset-x-0 top-0 h-56 sm:h-64 bg-gradient-to-b from-[#0B1F3A] to-[#132E56] pointer-events-none"
+        aria-hidden="true"
+      />
+
+      <div className="relative z-10 max-w-3xl w-full mx-auto my-auto bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_18px_45px_-15px_rgba(11,31,58,0.22)]">
         {/* Institutional Header Strip */}
         <div className="px-4 sm:px-6 py-5 sm:py-6 bg-white">
           <div className="max-w-2xl mx-auto flex items-center justify-center gap-2 sm:gap-4">
@@ -72,14 +78,14 @@ export const LoginGate: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-4 sm:p-6 md:p-8 border-t border-slate-100">
+        <div className="p-5 sm:p-7 md:p-9 border-t border-slate-100 bg-gradient-to-b from-white to-slate-50/50">
           {!firebaseUser ? (
             <div className="max-w-md mx-auto text-center space-y-5">
-              <div className="inline-flex items-center justify-center w-12 h-12 rounded-lg bg-blue-950 text-white">
+              <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#0B1F3A] text-amber-300 shadow-sm">
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <div className="space-y-2">
-                <h1 className="text-xl font-bold text-slate-900">
+                <h1 className="text-xl sm:text-2xl font-display font-bold text-slate-900 tracking-tight">
                   Mfumo wa Uongozi UDOSO-CNMS
                 </h1>
                 <p className="text-sm text-slate-600 leading-relaxed">
@@ -89,7 +95,7 @@ export const LoginGate: React.FC = () => {
               </div>
 
               {(authError || localError) && (
-                <div className="text-left text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                <div className="text-left text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3.5">
                   {authError || localError}
                 </div>
               )}
@@ -98,9 +104,9 @@ export const LoginGate: React.FC = () => {
                 type="button"
                 disabled={signingIn}
                 onClick={() => void handleLogin()}
-                className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-xl shadow-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
               >
-                <LogIn className="w-4 h-4" />
+                <LogIn className="w-4 h-4 text-amber-300" />
                 {signingIn
                   ? 'Inathibitisha kupitia Google...'
                   : 'Ingia na Google (Viongozi wa CNMS)'}
@@ -125,14 +131,14 @@ export const LoginGate: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void logout()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Toka
                 </button>
               </div>
 
-              <div className="bg-red-50 border border-red-200 rounded-lg p-5 space-y-2.5">
+              <div className="bg-red-50 border border-red-200 rounded-xl p-5 space-y-2.5">
                 <div className="flex items-center gap-2 text-red-900 font-semibold text-sm">
                   <ShieldAlert className="w-4 h-4 shrink-0" />
                   Barua Pepe Haijaruhusiwa Kwenye Mfumo
@@ -149,7 +155,7 @@ export const LoginGate: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#132E56] rounded-xl transition-colors"
               >
                 <LogOut className="w-4 h-4" />
                 Toka na Jaribu Barua Pepe Rasmi
@@ -159,7 +165,7 @@ export const LoginGate: React.FC = () => {
         </div>
       </div>
 
-      <footer className="text-center text-xs text-slate-500 mt-6">
+      <footer className="relative z-10 text-center text-xs text-slate-500 mt-6">
         {branding.footerLine1} · {branding.footerLine2}
       </footer>
     </div>

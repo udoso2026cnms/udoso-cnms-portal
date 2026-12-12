@@ -83,6 +83,28 @@ function buildStaticClipUrl(voiceName: VoicePersona, staticAudioKey: string): st
   return `./${relPath}`;
 }
 
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = window.atob(b64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+const loadedVoicePackPromises: Partial<Record<'Charon' | 'Kore', Promise<Record<string, string>>>> = {};
+
+function loadBundledVoicePack(voice: 'Charon' | 'Kore'): Promise<Record<string, string>> {
+  if (!loadedVoicePackPromises[voice]) {
+    loadedVoicePackPromises[voice] =
+      voice === 'Kore'
+        ? import('../data/voicePackKore').then((m) => m.VOICE_PACK_KORE)
+        : import('../data/voicePackCharon').then((m) => m.VOICE_PACK_CHARON);
+  }
+  return loadedVoicePackPromises[voice] as Promise<Record<string, string>>;
+}
+
 function getCachedAudio(key: string): CachedAudioSamples | null {
   const hit = clientAudioCache.get(key);
   if (!hit) return null;
@@ -228,6 +250,29 @@ export class SwahiliVoicePlayer {
     staticKey: string,
     signal?: AbortSignal,
   ): Promise<CachedAudioSamples | null> {
+    const bundledCandidates: Array<'Charon' | 'Kore'> =
+      voiceName === 'Kore' || voiceName === 'Zephyr' ? ['Kore', 'Charon'] : ['Charon', 'Kore'];
+
+    for (const packVoice of bundledCandidates) {
+      try {
+        const pack = await loadBundledVoicePack(packVoice);
+        if (signal?.aborted) return null;
+        const b64 = pack[staticKey];
+        if (!b64) continue;
+        const rawBuf = base64ToArrayBuffer(b64);
+        if (rawBuf.byteLength < 400) continue;
+        const decoded = await ctx.decodeAudioData(rawBuf);
+        const channel = decoded.getChannelData(0);
+        if (channel.length === 0) continue;
+        return {
+          samples: new Float32Array(channel),
+          sampleRate: decoded.sampleRate,
+        };
+      } catch {
+        // try next voice pack or HTTP fallback
+      }
+    }
+
     const candidateVoices: VoicePersona[] =
       voiceName === 'Puck'
         ? ['Puck', 'Charon']

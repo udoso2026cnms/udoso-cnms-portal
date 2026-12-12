@@ -126,9 +126,12 @@ const MainShell: React.FC = () => {
 
   if (!authReady || loadingAccount) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-xl px-8 py-6 text-center space-y-2">
-          <p className="text-sm font-semibold text-slate-900">
+      <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200/90 rounded-2xl px-8 py-7 text-center space-y-2.5 shadow-[0_10px_30px_-10px_rgba(11,31,58,0.12)] max-w-sm w-full">
+          <div className="w-10 h-10 mx-auto rounded-xl bg-[#0B1F3A] text-amber-300 flex items-center justify-center font-display font-bold text-sm">
+            UD
+          </div>
+          <p className="text-sm font-bold text-slate-900">
             Inapakia Mfumo wa UDOSO-CNMS...
           </p>
           <p className="text-xs text-slate-500">
@@ -194,50 +197,63 @@ const MainShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex overflow-x-hidden">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-white border-r border-slate-200 shrink-0">
-        <div className="p-5 border-b border-slate-200 flex items-center gap-3">
-          <UdomEmblem dataUrl={branding.udomLogoDataUrl} alt="UDOM" size={38} />
+    <div className="min-h-screen bg-[#F3F6FB] flex overflow-x-hidden">
+      {/* Desktop Sidebar — Deep UDOM Royal Academic Navy */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-[#0B1F3A] text-white border-r border-slate-800/80 shrink-0">
+        <div className="p-5 border-b border-white/10 flex items-center gap-3">
+          <div className="p-1 rounded-xl bg-white shadow-sm shrink-0">
+            <UdomEmblem dataUrl={branding.udomLogoDataUrl} alt="UDOM" size={34} />
+          </div>
           <div className="min-w-0">
-            <p className="font-display font-bold text-sm text-slate-900 truncate">
+            <p className="font-display font-bold text-sm tracking-tight text-white truncate">
               UDOSO-CNMS
             </p>
-            <p className="text-[11px] text-slate-500 truncate">
+            <p className="text-[11px] font-medium text-amber-300/90 truncate">
               {branding.academicYear} · UDOM
             </p>
           </div>
         </div>
 
-        <div className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-2">
-          <p className="text-[11px] font-medium text-slate-500">
-            {isAdmin ? 'Msimamizi Mkuu (Admin)' : 'Ofisi / Sekretarieti Yako'}
-          </p>
-          <p className="text-xs font-bold text-slate-900 leading-snug">
-            {currentOffice?.shortName}
-          </p>
-
-          {isAdmin && (
-            <div className="pt-1">
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                Fungua Dashboard ya Ofisi:
-              </label>
-              <select
-                value={previewOfficeId || userAccount.officeId}
-                onChange={(e) => setPreviewOfficeId(e.target.value as OfficeId)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
-              >
-                {offices.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.order}. {o.shortName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+        {/* 5-color hairline institutional ribbon */}
+        <div className="h-[3px] w-full flex" aria-hidden="true">
+          <span className="flex-1 bg-blue-500" />
+          <span className="w-8 bg-slate-900" />
+          <span className="flex-1 bg-amber-400" />
+          <span className="w-8 bg-slate-900" />
+          <span className="flex-1 bg-blue-500" />
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <div className="p-4 border-b border-white/10">
+          <div className="bg-white/[0.06] border border-white/10 rounded-xl p-3 space-y-1.5">
+            <p className="text-[11px] font-semibold text-amber-300">
+              {isAdmin ? 'Msimamizi Mkuu (Admin)' : 'Ofisi / Sekretarieti Yako'}
+            </p>
+            <p className="text-xs font-bold text-white leading-snug">
+              {currentOffice?.shortName}
+            </p>
+
+            {isAdmin && (
+              <div className="pt-1.5">
+                <label className="block text-[10px] font-medium text-slate-300 mb-1">
+                  Fungua Dashboard ya Ofisi:
+                </label>
+                <select
+                  value={previewOfficeId || userAccount.officeId}
+                  onChange={(e) => setPreviewOfficeId(e.target.value as OfficeId)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-[#10294C] text-white border border-white/20 rounded-lg focus:border-amber-300"
+                >
+                  {offices.map((o) => (
+                    <option key={o.id} value={o.id} className="bg-[#0B1F3A] text-white">
+                      {o.order}. {o.shortName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -245,43 +261,43 @@ const MainShell: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectNav(item.id)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[40px] text-xs font-medium rounded-xl transition-all whitespace-nowrap ${
                   active
-                    ? 'bg-blue-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                    : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
                 }`}
               >
-                {item.icon}
+                <span className={active ? 'text-amber-300' : 'text-slate-400'}>{item.icon}</span>
                 <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 space-y-2.5">
+        <div className="p-4 border-t border-white/10 space-y-2.5 bg-[#091A31]">
           <button
             type="button"
             onClick={() => setShowProfileModal(true)}
-            className="w-full flex items-center gap-2.5 p-2 -mx-1 rounded-lg hover:bg-slate-100 text-left transition-colors group"
+            className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-left transition-colors group"
             title="Fungua Profaili na Pakia Picha"
           >
             {currentUserPhoto ? (
               <img
                 src={currentUserPhoto}
                 alt={userAccount.fullName}
-                className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0 bg-white"
+                className="w-9 h-9 rounded-full object-cover border border-amber-300/60 shrink-0 bg-white"
               />
             ) : (
-              <div className="w-9 h-9 rounded-full bg-blue-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0 border border-white/20">
                 {currentUserInitials}
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-900 truncate">
+              <p className="text-xs font-semibold text-white truncate">
                 {userAccount.fullName}
               </p>
-              <p className="text-[11px] text-slate-500 truncate">{userAccount.title}</p>
-              <p className="text-[10px] font-medium text-blue-800 group-hover:underline">
+              <p className="text-[11px] text-slate-300 truncate">{userAccount.title}</p>
+              <p className="text-[10px] font-semibold text-amber-300 group-hover:underline">
                 Profaili &amp; Picha
               </p>
             </div>
@@ -289,7 +305,7 @@ const MainShell: React.FC = () => {
           <button
             type="button"
             onClick={() => void logout()}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium text-slate-200 border border-white/15 rounded-xl hover:bg-white/[0.08] transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             Toka Kwenye Mfumo
@@ -301,82 +317,92 @@ const MainShell: React.FC = () => {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-full bg-white h-full flex flex-col z-10 border-r border-slate-200">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-              <span className="font-display font-bold text-sm text-slate-900">
-                UDOSO-CNMS
-              </span>
+          <div className="relative w-72 max-w-full bg-[#0B1F3A] text-white h-full flex flex-col z-10 border-r border-white/10">
+            <div className="p-4 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1 rounded-lg bg-white">
+                  <UdomEmblem dataUrl={branding.udomLogoDataUrl} alt="UDOM" size={26} />
+                </div>
+                <span className="font-display font-bold text-sm text-white">
+                  UDOSO-CNMS
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 text-slate-600 rounded-lg hover:bg-slate-100"
+                className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             {isAdmin && (
-              <div className="p-4 border-b border-slate-200">
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <div className="p-4 border-b border-white/10">
+                <label className="block text-[11px] font-medium text-amber-300 mb-1">
                   Chagua Dashboard ya Ofisi:
                 </label>
                 <select
                   value={previewOfficeId || userAccount.officeId}
                   onChange={(e) => setPreviewOfficeId(e.target.value as OfficeId)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                  className="w-full px-2.5 py-2 text-xs bg-[#10294C] text-white border border-white/20 rounded-lg"
                 >
                   {offices.map((o) => (
-                    <option key={o.id} value={o.id}>
+                    <option key={o.id} value={o.id} className="bg-[#0B1F3A] text-white">
                       {o.order}. {o.shortName}
                     </option>
                   ))}
                 </select>
               </div>
             )}
-            <nav className="flex-1 p-3 space-y-1">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectNav(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg ${
-                    activeTab === item.id
-                      ? 'bg-blue-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              ))}
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+              {navItems.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectNav(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[44px] text-xs font-medium rounded-xl ${
+                      active
+                        ? 'bg-blue-600 text-white font-semibold'
+                        : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <span className={active ? 'text-amber-300' : 'text-slate-400'}>
+                      {item.icon}
+                    </span>
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </nav>
-            <div className="p-4 border-t border-slate-200 space-y-2.5">
+            <div className="p-4 border-t border-white/10 space-y-2.5 bg-[#091A31]">
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   setShowProfileModal(true);
                 }}
-                className="w-full flex items-center gap-2.5 p-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-left"
+                className="w-full flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-left"
               >
                 {currentUserPhoto ? (
                   <img
                     src={currentUserPhoto}
                     alt={userAccount.fullName}
-                    className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0 bg-white"
+                    className="w-8 h-8 rounded-full object-cover border border-amber-300/60 shrink-0 bg-white"
                   />
                 ) : (
-                  <div className="w-8 h-8 rounded-full bg-blue-900 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                     {currentUserInitials}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-slate-900 truncate">
+                  <p className="text-xs font-semibold text-white truncate">
                     {userAccount.fullName}
                   </p>
-                  <p className="text-[10px] font-medium text-blue-800">
+                  <p className="text-[10px] font-semibold text-amber-300">
                     Profaili &amp; Picha
                   </p>
                 </div>
@@ -384,7 +410,7 @@ const MainShell: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-200 border border-white/15 rounded-xl"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 Toka
@@ -397,86 +423,82 @@ const MainShell: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean 3-Zone Top Bar */}
-        <header className="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-3 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8 sticky top-0 z-30">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <header className="bg-white/95 backdrop-blur-sm border-b border-slate-200/90 px-3 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8 sticky top-0 z-30">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 text-slate-700 border border-slate-200 rounded-lg shrink-0"
+              className="lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-700 border border-slate-200 rounded-xl hover:bg-slate-50 shrink-0"
               aria-label="Fungua menyu"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <span className="text-xs sm:text-sm font-bold text-slate-900 truncate whitespace-nowrap">
-              {currentOffice?.shortName}
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="hidden sm:inline-block w-2 h-2 rounded-full bg-[#1D4ED8] shrink-0" />
+              <span className="text-xs sm:text-sm font-bold text-slate-900 truncate whitespace-nowrap">
+                {currentOffice?.shortName}
+              </span>
+            </div>
           </div>
 
-          <div className="hidden md:flex items-center gap-5 text-xs font-medium text-slate-600">
-            <button
-              type="button"
-              onClick={() => handleSelectNav('directives')}
-              className="hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              Matangazo
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectNav('announcement_studio')}
-              className="hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              Studio ya Barua
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectNav('meetings')}
-              className="hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              Vikao
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectNav('reports')}
-              className="hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              Ripoti
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectNav('congrats')}
-              className="hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              Pongezi
-            </button>
-          </div>
+          <nav
+            aria-label="Njia za haraka"
+            className="hidden md:flex items-center gap-5 text-xs font-medium"
+          >
+            {(
+              [
+                ['directives', 'Matangazo'],
+                ['announcement_studio', 'Studio ya Barua'],
+                ['meetings', 'Vikao'],
+                ['reports', 'Ripoti'],
+                ['congrats', 'Pongezi'],
+              ] as Array<[NavTab, string]>
+            ).map(([tabKey, label]) => {
+              const isCurrent = activeTab === tabKey;
+              return (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => handleSelectNav(tabKey)}
+                  className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b-2 ${
+                    isCurrent
+                      ? 'text-[#1D4ED8] font-semibold border-[#1D4ED8]'
+                      : 'text-slate-600 hover:text-slate-900 border-transparent'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
 
           <div className="shrink-0 flex items-center gap-1.5 sm:gap-2.5">
             <NotificationsManager onNavigate={handleSelectNav} />
             <button
               type="button"
               onClick={() => handleSelectNav('reports')}
-              className="px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0"
+              className="px-3 sm:px-4 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
             >
               Rekodi Shughuli
             </button>
             <button
               type="button"
               onClick={() => setShowProfileModal(true)}
-              className="inline-flex items-center gap-2 pl-1 pr-1 sm:pr-2.5 py-1 rounded-full border border-slate-200 hover:bg-slate-50 transition-colors shrink-0"
+              className="inline-flex items-center gap-2 pl-1 pr-1 sm:pr-2.5 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 transition-colors shrink-0"
               title="Profaili Yangu & Picha"
             >
               {currentUserPhoto ? (
                 <img
                   src={currentUserPhoto}
                   alt={userAccount.fullName}
-                  className="w-7 h-7 rounded-full object-cover bg-white"
+                  className="w-7 h-7 rounded-full object-cover bg-white border border-slate-200"
                 />
               ) : (
-                <div className="w-7 h-7 rounded-full bg-blue-900 text-white text-[10px] font-bold flex items-center justify-center">
+                <div className="w-7 h-7 rounded-full bg-[#0B1F3A] text-white text-[10px] font-bold flex items-center justify-center">
                   {currentUserInitials}
                 </div>
               )}
-              <span className="hidden sm:inline text-xs font-medium text-slate-700 max-w-[110px] truncate">
+              <span className="hidden sm:inline text-xs font-semibold text-slate-700 max-w-[110px] truncate">
                 Profaili
               </span>
             </button>

@@ -545,7 +545,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
           <button
             type="button"
             onClick={() => onOpenChange(true)}
-            className="inline-flex items-center gap-2.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg shadow-lg border border-blue-800 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#132E56] rounded-xl shadow-[0_10px_25px_-6px_rgba(11,31,58,0.45)] border border-blue-800/60 transition-all whitespace-nowrap shrink-0"
           >
             <Headphones className="w-4 h-4 text-amber-300 shrink-0" />
             <span>
@@ -561,31 +561,31 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
       {open && (
         <div className="fixed inset-0 z-50 flex justify-end print:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/45"
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[1px]"
             onClick={() => onOpenChange(false)}
           />
 
           <aside
             aria-label="Msaidizi wa Sauti wa UDOSO-CNMS"
-            className="relative z-10 w-full max-w-lg bg-white h-full border-l border-slate-200 flex flex-col shadow-2xl"
+            className="relative z-10 w-full max-w-lg bg-[#F3F6FB] h-full border-l border-slate-200 flex flex-col shadow-2xl"
           >
-            {/* Header */}
-            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50">
+            {/* Header — Royal Academic Navy */}
+            <div className="px-5 py-4 bg-[#0B1F3A] text-white border-b border-white/10 flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-1">
-                <p className="text-xs font-semibold text-blue-900">
+                <p className="text-xs font-semibold text-amber-300">
                   Mwongozo wa Sauti · Mbunifu wa Mfumo UDOSO-CNMS
                 </p>
-                <h2 className="text-base font-bold text-slate-900 truncate">
+                <h2 className="text-base font-display font-bold text-white truncate">
                   Mheshimiwa {fullName}
                 </h2>
-                <p className="text-xs text-slate-600 truncate">
+                <p className="text-xs text-blue-100/80 truncate">
                   {title} · {officeName}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
-                className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg shrink-0"
+                className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl shrink-0"
                 aria-label="Funga Msaidizi wa Sauti"
               >
                 <X className="w-4 h-4" />
@@ -593,9 +593,9 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
               {/* Primary Audio Player & Controls */}
-              <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-white">
+              <section className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-[0_1px_3px_rgba(11,31,58,0.04)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
@@ -603,30 +603,30 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       setContinuousTour(true);
                       playChapterAtIndex(0, true);
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
                   >
-                    <Play className="w-3.5 h-3.5" />
+                    <Play className="w-3.5 h-3.5 text-amber-300" />
                     Sikiliza Mwongozo Wote
                   </button>
 
                   <button
                     type="button"
                     onClick={handleExplainCurrentTab}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-xl transition-colors whitespace-nowrap shrink-0"
                   >
-                    <Compass className="w-3.5 h-3.5 text-blue-900" />
+                    <Compass className="w-3.5 h-3.5 text-[#1D4ED8]" />
                     Eleza Sehemu Hii
                   </button>
                 </div>
 
                 {/* Playback Transport Controls */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       disabled={selectedIndex === 0}
                       onClick={() => playChapterAtIndex(Math.max(0, selectedIndex - 1), true)}
-                      className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                      className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center border border-slate-200 rounded-xl text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                       title="Sura iliyopita"
                     >
                       <ChevronLeft className="w-4 h-4" />
@@ -635,7 +635,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                     <button
                       type="button"
                       onClick={handleTogglePlayPause}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-slate-900 bg-amber-400 hover:bg-amber-300 rounded-lg whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
                     >
                       {playbackStatus === 'loading' ? (
                         <>
@@ -666,7 +666,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       onClick={() =>
                         playChapterAtIndex(Math.min(chapters.length - 1, selectedIndex + 1), true)
                       }
-                      className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                      className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center border border-slate-200 rounded-xl text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                       title="Sura ijayo"
                     >
                       <ChevronRight className="w-4 h-4" />
@@ -676,7 +676,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       <button
                         type="button"
                         onClick={handleStopAudio}
-                        className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center border border-slate-200 rounded-lg text-slate-600 hover:text-red-700 hover:bg-red-50"
+                        className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center border border-slate-200 rounded-xl text-slate-600 hover:text-red-700 hover:bg-red-50"
                         title="Zima sauti"
                       >
                         <Square className="w-3.5 h-3.5" />
@@ -704,7 +704,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                         }
                       }}
                       aria-label="Chagua sauti"
-                      className="px-2.5 py-2 min-h-[40px] text-xs border border-slate-200 rounded-lg bg-white text-slate-800"
+                      className="px-2.5 py-2 min-h-[40px] text-xs border border-slate-200 rounded-xl bg-white text-slate-800"
                     >
                       <option value="Charon">Sauti ya Kiume (Nzito &amp; Tulivu)</option>
                       <option value="Kore">Sauti ya Kike (Nyororo &amp; Wazi)</option>
@@ -720,7 +720,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                         playerRef.current?.setPlaybackRate(rate);
                       }}
                       aria-label="Kasi ya mazungumzo"
-                      className="px-2 py-2 min-h-[40px] text-xs font-mono-tabular border border-slate-200 rounded-lg bg-white text-slate-800"
+                      className="px-2 py-2 min-h-[40px] text-xs font-mono-tabular border border-slate-200 rounded-xl bg-white text-slate-800"
                     >
                       <option value="0.85">Polepole</option>
                       <option value="0.95">Kawaida</option>
@@ -736,6 +736,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       type="checkbox"
                       checked={askCheckpoints}
                       onChange={(e) => setAskCheckpoints(e.target.checked)}
+                      className="accent-[#1D4ED8]"
                     />
                     <span>Uliza kama nimeelewa kabla ya kuendelea sura ijayo</span>
                   </label>
@@ -745,6 +746,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       type="checkbox"
                       checked={continuousTour}
                       onChange={(e) => setContinuousTour(e.target.checked)}
+                      className="accent-[#1D4ED8]"
                     />
                     <span>Endelea sura inayofuata moja kwa moja</span>
                   </label>
@@ -754,6 +756,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       type="checkbox"
                       checked={syncTabsWithAudio}
                       onChange={(e) => setSyncTabsWithAudio(e.target.checked)}
+                      className="accent-[#1D4ED8]"
                     />
                     <span>Fungua sehemu husika kwenye skrini</span>
                   </label>
@@ -761,8 +764,8 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
               </section>
 
               {/* Audio-Only Studio Stage (NO spoken script text visible!) */}
-              <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-950 text-white">
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular">
+              <section className="border border-blue-900/50 rounded-2xl p-4 space-y-3 bg-gradient-to-br from-[#0B1F3A] to-[#122D54] text-white shadow-sm">
+                <div className="flex items-center justify-between gap-2 text-xs text-blue-200/85 font-mono-tabular">
                   <span>
                     Sura {currentChapter.orderLabel} / {String(chapters.length).padStart(2, '0')}
                     {segmentProgress.total > 0
@@ -778,12 +781,12 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                   </button>
                 </div>
 
-                <h3 className="text-sm font-bold text-white">
+                <h3 className="text-sm font-display font-bold text-white">
                   {currentChapter.orderLabel}. {currentChapter.title}
                 </h3>
 
-                {/* Subtle Live Audio Wave Indicator */}
-                <div className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-lg px-3.5 py-2.5">
+                {/* Live Audio Wave Indicator */}
+                <div className="flex items-center gap-3 bg-white/[0.07] border border-white/10 rounded-xl px-3.5 py-2.5">
                   <div className="flex items-end gap-1 h-4 shrink-0" aria-hidden="true">
                     <span
                       className={`w-1 rounded-full transition-all ${
@@ -791,7 +794,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                           ? 'h-4 bg-emerald-400 animate-pulse'
                           : playbackStatus === 'pausing'
                             ? 'h-2 bg-amber-300'
-                            : 'h-1.5 bg-slate-500'
+                            : 'h-1.5 bg-slate-400'
                       }`}
                     />
                     <span
@@ -800,7 +803,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                           ? 'h-3 bg-emerald-300 animate-pulse'
                           : playbackStatus === 'pausing'
                             ? 'h-2 bg-amber-300'
-                            : 'h-2.5 bg-slate-500'
+                            : 'h-2.5 bg-slate-400'
                       }`}
                     />
                     <span
@@ -809,20 +812,20 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                           ? 'h-4 bg-emerald-400 animate-pulse'
                           : playbackStatus === 'pausing'
                             ? 'h-2 bg-amber-300'
-                            : 'h-1 bg-slate-500'
+                            : 'h-1 bg-slate-400'
                       }`}
                     />
                   </div>
-                  <p className="text-xs text-slate-200 font-medium">{statusHeadline}</p>
+                  <p className="text-xs text-slate-100 font-medium">{statusHeadline}</p>
                 </div>
 
                 {statusError && (
-                  <div className="bg-rose-950/70 border border-rose-500/40 rounded-lg px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
+                  <div className="bg-rose-950/70 border border-rose-500/40 rounded-xl px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
                     <span>{statusError}</span>
                     <button
                       type="button"
                       onClick={() => playChapterAtIndex(selectedIndex, false)}
-                      className="px-2.5 py-1 text-[11px] font-bold bg-amber-400 text-slate-950 rounded-md shrink-0"
+                      className="px-2.5 py-1 text-[11px] font-bold bg-amber-400 text-slate-950 rounded-lg shrink-0"
                     >
                       Jaribu Tena
                     </button>
@@ -848,7 +851,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       <button
                         type="button"
                         onClick={handleCheckpointYes}
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         Ndiyo, Nimeelewa
@@ -857,7 +860,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       <button
                         type="button"
                         onClick={handleCheckpointExplainMore}
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-bold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-lg"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-bold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl"
                       >
                         <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
                         Bado, Fafanua Zaidi
@@ -868,7 +871,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
               </section>
 
               {/* Interactive Audio-Only Question & Answer */}
-              <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-white">
+              <section className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-[0_1px_3px_rgba(11,31,58,0.04)]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900">
                     Uliza Swali (Utajibiwa Kwa Sauti Pekee)
@@ -877,10 +880,10 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                     type="button"
                     disabled={askingBot}
                     onClick={() => void handleToggleVoiceRecord()}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg min-h-[36px] ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl min-h-[36px] ${
                       recordingQuestion
-                        ? 'bg-rose-600 text-white animate-pulse'
-                        : 'bg-blue-50 text-blue-900 border border-blue-200 hover:bg-blue-100'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-blue-50 text-[#1D4ED8] border border-blue-200 hover:bg-blue-100'
                     } disabled:opacity-50`}
                   >
                     {recordingQuestion ? (
@@ -904,7 +907,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                       type="button"
                       disabled={askingBot || recordingQuestion}
                       onClick={() => void handleAskQuestion(q)}
-                      className="text-left px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 disabled:opacity-50"
+                      className="text-left px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-[#1D4ED8] hover:border-blue-200 rounded-xl border border-slate-200 transition-colors disabled:opacity-50"
                     >
                       {q}
                     </button>
@@ -923,12 +926,12 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                     value={questionInput}
                     onChange={(e) => setQuestionInput(e.target.value)}
                     placeholder="Andika swali lako hapa kwa Kiswahili..."
-                    className="flex-1 px-3 py-2 min-h-[40px] text-xs border border-slate-300 rounded-lg"
+                    className="flex-1 px-3 py-2 min-h-[40px] text-xs border border-slate-300 rounded-xl"
                   />
                   <button
                     type="submit"
                     disabled={askingBot || recordingQuestion || questionInput.trim().length < 2}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-xl disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {askingBot ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -940,20 +943,20 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                 </form>
 
                 {qaError && (
-                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
                     {qaError}
                   </p>
                 )}
 
                 {/* Audio-ONLY Q&A Answer Control (NO answer text rendered!) */}
                 {lastAnswerAudio && (
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0 flex items-center gap-2">
                       <Volume2
                         className={`w-4 h-4 shrink-0 ${
                           speakingCustomAnswer && isBusySpeaking
-                            ? 'text-emerald-700 animate-pulse'
-                            : 'text-blue-900'
+                            ? 'text-emerald-700'
+                            : 'text-[#1D4ED8]'
                         }`}
                       />
                       <span className="font-semibold text-slate-800 truncate">
@@ -968,7 +971,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                           lastAnswerAudio.segments,
                         )
                       }
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-900 hover:underline whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8] hover:underline whitespace-nowrap shrink-0"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Rudia Jibu
@@ -982,7 +985,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                 <h3 className="text-xs font-bold text-slate-700">
                   Orodha ya Sura za Mwongozo ({chapters.length})
                 </h3>
-                <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
+                <div className="divide-y divide-slate-200/80 border border-slate-200/90 rounded-2xl overflow-hidden bg-white shadow-[0_1px_3px_rgba(11,31,58,0.04)]">
                   {chapters.map((ch, idx) => {
                     const isSelected = idx === selectedIndex && !speakingCustomAnswer;
                     return (
@@ -990,9 +993,9 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                         key={ch.id}
                         type="button"
                         onClick={() => playChapterAtIndex(idx, true)}
-                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                        className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
                           isSelected
-                            ? 'bg-blue-50 text-blue-950'
+                            ? 'bg-blue-50 text-[#1D4ED8]'
                             : 'hover:bg-slate-50 text-slate-800'
                         }`}
                       >
@@ -1001,7 +1004,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
                         </p>
                         <Volume2
                           className={`w-4 h-4 shrink-0 ${
-                            isSelected && isBusySpeaking ? 'text-blue-900' : 'text-slate-400'
+                            isSelected && isBusySpeaking ? 'text-[#1D4ED8]' : 'text-slate-400'
                           }`}
                         />
                       </button>
