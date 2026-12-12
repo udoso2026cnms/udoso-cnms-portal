@@ -530,6 +530,7 @@ const MainShell: React.FC = () => {
         isAdmin={isAdmin}
         activeTab={activeTab}
         onNavigate={handleSelectNav}
+        voiceApiBaseUrl={branding.voiceApiBaseUrl}
       />
     </div>
   );

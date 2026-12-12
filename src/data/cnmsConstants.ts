@@ -23,6 +23,7 @@ export const DEFAULT_BRANDING: Omit<BrandingConfig, 'updatedByUid' | 'updatedAt'
   footerContact: 'Simu: +255774303194, Barua Pepe: udoso@udom.ac.tz',
   academicYear: '2026/2027',
   publicPortalUrl: 'https://udoso2026cnms.github.io/udoso-cnms-portal/',
+  voiceApiBaseUrl: '',
   headerBarColors: [...DEFAULT_HEADER_BAR_COLORS],
   headerBarHeightPx: 3,
   headerBarWidthPct: 92,

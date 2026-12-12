@@ -18,6 +18,7 @@ export interface BrandingConfig {
   footerContact: string;
   academicYear: string;
   publicPortalUrl?: string;
+  voiceApiBaseUrl?: string;
   headerBarColors?: string[];
   headerBarHeightPx?: number;
   headerBarWidthPct?: number;

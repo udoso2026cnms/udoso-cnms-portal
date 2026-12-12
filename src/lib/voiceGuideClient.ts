@@ -1,4 +1,5 @@
 import type { SpeechSegment } from '../data/voiceGuideScripts';
+import { matchStaticSwahiliQaTopic } from '../data/voiceQaKnowledge';
 
 export type VoicePersona = 'Charon' | 'Kore' | 'Puck' | 'Zephyr';
 export type VoicePlaybackStatus = 'idle' | 'loading' | 'playing' | 'pausing' | 'paused' | 'error';
@@ -7,32 +8,98 @@ export interface VoiceSequencePlayOptions {
   segments: SpeechSegment[];
   voiceName: VoicePersona;
   playbackRate?: number;
+  voiceApiBaseUrl?: string;
   onStatusChange?: (status: VoicePlaybackStatus, detail?: string) => void;
   onSegmentChange?: (segmentIndex: number, totalSegments: number) => void;
   onEnded?: () => void;
 }
 
-const CLIENT_PCM_SAMPLE_RATE = 24000;
-const MAX_CLIENT_CACHE = 80;
-const clientPcmCache = new Map<string, Float32Array>();
+interface CachedAudioSamples {
+  samples: Float32Array;
+  sampleRate: number;
+}
 
-function getCachedFloatPcm(key: string): Float32Array | null {
-  const hit = clientPcmCache.get(key);
+const STREAM_PCM_SAMPLE_RATE = 24000;
+const MAX_CLIENT_CACHE = 96;
+const clientAudioCache = new Map<string, CachedAudioSamples>();
+
+const STATIC_HOST_RE = /\.(github\.io|gitlab\.io|netlify\.app|pages\.dev)$/i;
+
+export function normalizeVoiceApiBaseUrl(raw?: string): string | null {
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return null;
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withProto);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const basePath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${basePath}`;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveVoiceApiBaseUrl(configuredApiBaseUrl?: string): string | null {
+  const fromBranding = normalizeVoiceApiBaseUrl(configuredApiBaseUrl);
+  if (fromBranding) return fromBranding;
+
+  const envObj =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      : undefined;
+  const fromEnv = normalizeVoiceApiBaseUrl(envObj?.VITE_VOICE_API_URL);
+  if (fromEnv) return fromEnv;
+
+  if (typeof window !== 'undefined' && window.location) {
+    if (window.location.protocol === 'file:' || STATIC_HOST_RE.test(window.location.hostname)) {
+      return null;
+    }
+    return '';
+  }
+
+  return '';
+}
+
+function buildStaticClipUrl(voiceName: VoicePersona, staticAudioKey: string): string {
+  const cleanKey = staticAudioKey.replace(/[^a-zA-Z0-9_-]/g, '');
+  const relPath = `voice-guide/${voiceName}/${cleanKey}.mp3`;
+  if (typeof window !== 'undefined' && window.location) {
+    try {
+      const origin = window.location.origin;
+      let dirPath = window.location.pathname || '/';
+      if (!dirPath.endsWith('/')) {
+        const lastSeg = dirPath.split('/').pop() || '';
+        if (lastSeg.includes('.')) {
+          dirPath = dirPath.slice(0, dirPath.lastIndexOf('/') + 1);
+        } else {
+          dirPath = `${dirPath}/`;
+        }
+      }
+      return `${origin}${dirPath}${relPath}`;
+    } catch {
+      return `./${relPath}`;
+    }
+  }
+  return `./${relPath}`;
+}
+
+function getCachedAudio(key: string): CachedAudioSamples | null {
+  const hit = clientAudioCache.get(key);
   if (!hit) return null;
-  clientPcmCache.delete(key);
-  clientPcmCache.set(key, hit);
+  clientAudioCache.delete(key);
+  clientAudioCache.set(key, hit);
   return hit;
 }
 
-function setCachedFloatPcm(key: string, samples: Float32Array): void {
-  if (samples.length === 0) return;
-  if (clientPcmCache.has(key)) {
-    clientPcmCache.delete(key);
-  } else if (clientPcmCache.size >= MAX_CLIENT_CACHE) {
-    const oldest = clientPcmCache.keys().next().value;
-    if (oldest) clientPcmCache.delete(oldest);
+function setCachedAudio(key: string, entry: CachedAudioSamples): void {
+  if (entry.samples.length === 0) return;
+  if (clientAudioCache.has(key)) {
+    clientAudioCache.delete(key);
+  } else if (clientAudioCache.size >= MAX_CLIENT_CACHE) {
+    const oldest = clientAudioCache.keys().next().value;
+    if (oldest) clientAudioCache.delete(oldest);
   }
-  clientPcmCache.set(key, samples);
+  clientAudioCache.set(key, entry);
 }
 
 function pcm16BytesToFloat32(bytes: Uint8Array): Float32Array {
@@ -120,6 +187,8 @@ export class SwahiliVoicePlayer {
       return;
     }
 
+    const apiBase = resolveVoiceApiBaseUrl(options.voiceApiBaseUrl);
+
     for (let idx = 0; idx < cleanSegments.length; idx += 1) {
       if (token !== this.activeToken) return;
       await this.waitIfPaused(token);
@@ -128,13 +197,12 @@ export class SwahiliVoicePlayer {
       const seg = cleanSegments[idx];
       options.onSegmentChange?.(idx, cleanSegments.length);
 
-      // Quietly warm up next segment in background so pause between parts stays clean & exact
       const nextSeg = cleanSegments[idx + 1];
       if (nextSeg) {
-        void this.prefetchSegment(nextSeg, options.voiceName);
+        void this.prefetchSegment(ctx, nextSeg, options.voiceName, apiBase);
       }
 
-      const playedOk = await this.playSingleSegment(token, ctx, seg, options);
+      const playedOk = await this.playSingleSegment(token, ctx, seg, options, apiBase);
       if (!playedOk || token !== this.activeToken) return;
 
       if (idx + 1 < cleanSegments.length && seg.pauseAfterMs > 0) {
@@ -150,28 +218,104 @@ export class SwahiliVoicePlayer {
     }
   }
 
-  private async prefetchSegment(seg: SpeechSegment, voiceName: VoicePersona): Promise<void> {
-    const cacheKey = `${voiceName}::${seg.styleHint || ''}::${seg.text}`;
-    if (getCachedFloatPcm(cacheKey)) return;
+  private buildCacheKey(seg: SpeechSegment, voiceName: VoicePersona): string {
+    return `${voiceName}::${seg.staticAudioKey || ''}::${seg.styleHint || ''}::${seg.text}`;
+  }
+
+  private async fetchStaticAudioSamples(
+    ctx: AudioContext,
+    voiceName: VoicePersona,
+    staticKey: string,
+    signal?: AbortSignal,
+  ): Promise<CachedAudioSamples | null> {
+    const candidateVoices: VoicePersona[] =
+      voiceName === 'Puck'
+        ? ['Puck', 'Charon']
+        : voiceName === 'Zephyr'
+          ? ['Zephyr', 'Kore', 'Charon']
+          : voiceName === 'Kore'
+            ? ['Kore', 'Charon']
+            : ['Charon'];
+
+    for (const candidate of candidateVoices) {
+      try {
+        const url = buildStaticClipUrl(candidate, staticKey);
+        const res = await fetch(url, { signal });
+        if (!res.ok) continue;
+        const ctype = res.headers.get('content-type') || '';
+        if (ctype.includes('text/html')) continue;
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength < 400) continue;
+        const decoded = await ctx.decodeAudioData(buf.slice(0));
+        const channel = decoded.getChannelData(0);
+        if (channel.length === 0) continue;
+        return {
+          samples: new Float32Array(channel),
+          sampleRate: decoded.sampleRate,
+        };
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return null;
+      }
+    }
+    return null;
+  }
+
+  private async prefetchSegment(
+    ctx: AudioContext,
+    seg: SpeechSegment,
+    voiceName: VoicePersona,
+    apiBase: string | null,
+  ): Promise<void> {
+    const cacheKey = this.buildCacheKey(seg, voiceName);
+    if (getCachedAudio(cacheKey)) return;
 
     const ctrl = new AbortController();
     this.prefetchControllers.add(ctrl);
     try {
-      const res = await fetch('/api/voice-guide/speak-stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: seg.text,
+      if (apiBase === null && seg.staticAudioKey) {
+        const staticEntry = await this.fetchStaticAudioSamples(
+          ctx,
           voiceName,
-          styleHint: seg.styleHint || '',
-        }),
-        signal: ctrl.signal,
-      });
-      if (!res.ok) return;
-      const arrBuf = await res.arrayBuffer();
-      const samples = pcm16BytesToFloat32(new Uint8Array(arrBuf));
-      if (samples.length > 0) {
-        setCachedFloatPcm(cacheKey, samples);
+          seg.staticAudioKey,
+          ctrl.signal,
+        );
+        if (staticEntry) {
+          setCachedAudio(cacheKey, staticEntry);
+        }
+        return;
+      }
+
+      if (apiBase !== null) {
+        const res = await fetch(`${apiBase}/api/voice-guide/speak-stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: seg.text,
+            voiceName,
+            styleHint: seg.styleHint || '',
+          }),
+          signal: ctrl.signal,
+        });
+        if (res.ok) {
+          const arrBuf = await res.arrayBuffer();
+          const samples = pcm16BytesToFloat32(new Uint8Array(arrBuf));
+          if (samples.length > 0) {
+            setCachedAudio(cacheKey, { samples, sampleRate: STREAM_PCM_SAMPLE_RATE });
+            return;
+          }
+        }
+      }
+
+      if (seg.staticAudioKey) {
+        const staticEntry = await this.fetchStaticAudioSamples(
+          ctx,
+          voiceName,
+          seg.staticAudioKey,
+          ctrl.signal,
+        );
+        if (staticEntry) {
+          setCachedAudio(cacheKey, staticEntry);
+        }
       }
     } catch {
       // background prefetch best-effort only
@@ -185,21 +329,60 @@ export class SwahiliVoicePlayer {
     ctx: AudioContext,
     seg: SpeechSegment,
     options: VoiceSequencePlayOptions,
+    apiBase: string | null,
   ): Promise<boolean> {
-    const cacheKey = `${options.voiceName}::${seg.styleHint || ''}::${seg.text}`;
-    const cachedSamples = getCachedFloatPcm(cacheKey);
+    const cacheKey = this.buildCacheKey(seg, options.voiceName);
+    const cached = getCachedAudio(cacheKey);
 
-    if (cachedSamples) {
+    if (cached) {
       options.onStatusChange?.('playing');
-      return this.playFloatArrayBuffer(token, ctx, cachedSamples);
+      return this.playFloatArrayBuffer(token, ctx, cached);
     }
 
     options.onStatusChange?.('loading');
     const ctrl = new AbortController();
     this.abortController = ctrl;
 
+    // On static hosts (like GitHub Pages without a separate backend), play bundled Studio MP3 directly
+    if (apiBase === null) {
+      if (seg.staticAudioKey) {
+        const staticEntry = await this.fetchStaticAudioSamples(
+          ctx,
+          options.voiceName,
+          seg.staticAudioKey,
+          ctrl.signal,
+        );
+        if (token !== this.activeToken) return false;
+        if (staticEntry) {
+          setCachedAudio(cacheKey, staticEntry);
+          options.onStatusChange?.('playing');
+          return this.playFloatArrayBuffer(token, ctx, staticEntry);
+        }
+      }
+      options.onStatusChange?.(
+        'error',
+        'Kipande hiki cha sauti hakikupatikana kwenye kifurushi cha nje ya mtandao.',
+      );
+      return false;
+    }
+
+    const tryStaticFallback = async (): Promise<boolean | null> => {
+      if (!seg.staticAudioKey || token !== this.activeToken) return null;
+      const staticEntry = await this.fetchStaticAudioSamples(
+        ctx,
+        options.voiceName,
+        seg.staticAudioKey,
+        ctrl.signal,
+      );
+      if (token !== this.activeToken) return false;
+      if (!staticEntry) return null;
+      setCachedAudio(cacheKey, staticEntry);
+      options.onStatusChange?.('playing');
+      return this.playFloatArrayBuffer(token, ctx, staticEntry);
+    };
+
     try {
-      const res = await fetch('/api/voice-guide/speak-stream', {
+      const res = await fetch(`${apiBase}/api/voice-guide/speak-stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -213,6 +396,9 @@ export class SwahiliVoicePlayer {
       if (token !== this.activeToken) return false;
 
       if (!res.ok) {
+        const fallbackPlayed = await tryStaticFallback();
+        if (fallbackPlayed !== null) return fallbackPlayed;
+
         const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
         options.onStatusChange?.(
           'error',
@@ -226,12 +412,15 @@ export class SwahiliVoicePlayer {
         if (token !== this.activeToken) return false;
         const samples = pcm16BytesToFloat32(new Uint8Array(arrBuf));
         if (samples.length === 0) {
+          const fallbackPlayed = await tryStaticFallback();
+          if (fallbackPlayed !== null) return fallbackPlayed;
           options.onStatusChange?.('error', 'Faili la sauti halina sauti.');
           return false;
         }
-        setCachedFloatPcm(cacheKey, samples);
+        const entry: CachedAudioSamples = { samples, sampleRate: STREAM_PCM_SAMPLE_RATE };
+        setCachedAudio(cacheKey, entry);
         options.onStatusChange?.('playing');
-        return this.playFloatArrayBuffer(token, ctx, samples);
+        return this.playFloatArrayBuffer(token, ctx, entry);
       }
 
       const reader = res.body.getReader();
@@ -245,7 +434,7 @@ export class SwahiliVoicePlayer {
 
       const flushPendingToAudio = (force = false) => {
         if (token !== this.activeToken || !this.masterGain) return;
-        const minSamples = force ? 1 : 2200; // ~90ms prebuffer for smooth glitch-free stream
+        const minSamples = force ? 1 : 2200;
         if (pendingSamplesCount < minSamples) return;
 
         const samples = concatFloat32Arrays(pendingFloatChunks);
@@ -253,7 +442,7 @@ export class SwahiliVoicePlayer {
         pendingSamplesCount = 0;
         if (samples.length === 0) return;
 
-        const audioBuffer = ctx.createBuffer(1, samples.length, CLIENT_PCM_SAMPLE_RATE);
+        const audioBuffer = ctx.createBuffer(1, samples.length, STREAM_PCM_SAMPLE_RATE);
         audioBuffer.copyToChannel(new Float32Array(samples), 0);
 
         const rate = Math.max(0.75, Math.min(1.25, this.currentPlaybackRate));
@@ -324,10 +513,12 @@ export class SwahiliVoicePlayer {
 
       const fullPcm = concatFloat32Arrays(collectedChunks);
       if (fullPcm.length > 0) {
-        setCachedFloatPcm(cacheKey, fullPcm);
+        setCachedAudio(cacheKey, { samples: fullPcm, sampleRate: STREAM_PCM_SAMPLE_RATE });
       }
 
       if (!startedPlaying || !lastScheduledSource) {
+        const fallbackPlayed = await tryStaticFallback();
+        if (fallbackPlayed !== null) return fallbackPlayed;
         options.onStatusChange?.('error', 'Huduma ya sauti haikurudisha sauti kwa sasa.');
         return false;
       }
@@ -339,7 +530,6 @@ export class SwahiliVoicePlayer {
           prevOnEnded?.call(target, ev);
           resolve();
         };
-        // Safety fallback timeout based on scheduled end time
         const remainMs = Math.max(150, (nextPlayTime - ctx.currentTime) * 1000 + 350);
         window.setTimeout(() => resolve(), remainMs);
       });
@@ -348,6 +538,10 @@ export class SwahiliVoicePlayer {
     } catch (err: unknown) {
       if (token !== this.activeToken) return false;
       if (err instanceof DOMException && err.name === 'AbortError') return false;
+
+      const fallbackPlayed = await tryStaticFallback();
+      if (fallbackPlayed !== null) return fallbackPlayed;
+
       options.onStatusChange?.(
         'error',
         'Hitilafu ya mtandao wakati wa kupakia sauti. Tafadhali jaribu tena.',
@@ -359,12 +553,12 @@ export class SwahiliVoicePlayer {
   private async playFloatArrayBuffer(
     token: number,
     ctx: AudioContext,
-    samples: Float32Array,
+    entry: CachedAudioSamples,
   ): Promise<boolean> {
     if (!this.masterGain || token !== this.activeToken) return false;
 
-    const audioBuffer = ctx.createBuffer(1, samples.length, CLIENT_PCM_SAMPLE_RATE);
-    audioBuffer.copyToChannel(new Float32Array(samples), 0);
+    const audioBuffer = ctx.createBuffer(1, entry.samples.length, entry.sampleRate);
+    audioBuffer.copyToChannel(new Float32Array(entry.samples), 0);
 
     const rate = Math.max(0.75, Math.min(1.25, this.currentPlaybackRate));
     const src = ctx.createBufferSource();
@@ -412,7 +606,10 @@ export class SwahiliVoicePlayer {
               return;
             }
             const remaining = Math.max(0, ms - elapsed);
-            this.pauseTimeoutId = window.setTimeout(() => resolve(token === this.activeToken), remaining);
+            this.pauseTimeoutId = window.setTimeout(
+              () => resolve(token === this.activeToken),
+              remaining,
+            );
           });
           return;
         }
@@ -516,31 +713,38 @@ export async function askSwahiliGuideBot(params: {
   leaderTitle: string;
   officeName: string;
   currentSection: string;
+  voiceApiBaseUrl?: string;
 }): Promise<{ segments?: SpeechSegment[]; error?: string }> {
-  try {
-    const res = await fetch('/api/voice-guide/ask', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = (await res.json().catch(() => null)) as {
-      segments?: SpeechSegment[];
-      error?: string;
-    } | null;
+  const apiBase = resolveVoiceApiBaseUrl(params.voiceApiBaseUrl);
 
-    if (!res.ok || !data?.segments || data.segments.length === 0) {
-      return {
-        error:
-          data?.error ||
-          'Msaidizi wa maswali hapatikani kwa sasa. Tumia sura za maelekezo ya sauti hapo juu.',
-      };
+  if (apiBase !== null) {
+    try {
+      const res = await fetch(`${apiBase}/api/voice-guide/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: params.question,
+          leaderName: params.leaderName,
+          leaderTitle: params.leaderTitle,
+          officeName: params.officeName,
+          currentSection: params.currentSection,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        segments?: SpeechSegment[];
+        error?: string;
+      } | null;
+
+      if (res.ok && data?.segments && data.segments.length > 0) {
+        return { segments: data.segments };
+      }
+    } catch {
+      // Fall through cleanly to offline Swahili Studio knowledge matcher
     }
-    return { segments: data.segments };
-  } catch {
-    return {
-      error: 'Mtandao haujaweza kuwasiliana na seva ya msaidizi kwa sasa.',
-    };
   }
+
+  const matchedTopic = matchStaticSwahiliQaTopic(params.question, params.currentSection);
+  return { segments: matchedTopic.segments };
 }
 
 export async function askSwahiliGuideBotByVoice(params: {
@@ -550,12 +754,28 @@ export async function askSwahiliGuideBotByVoice(params: {
   leaderTitle: string;
   officeName: string;
   currentSection: string;
+  voiceApiBaseUrl?: string;
 }): Promise<{ segments?: SpeechSegment[]; error?: string }> {
+  const apiBase = resolveVoiceApiBaseUrl(params.voiceApiBaseUrl);
+  if (apiBase === null) {
+    return {
+      error:
+        'Kivinjari hiki kinatumia toleo la GitHub Pages. Tumia vitufe vya maswali au andika swali hapo chini upate jibu la sauti papo hapo.',
+    };
+  }
+
   try {
-    const res = await fetch('/api/voice-guide/ask-voice', {
+    const res = await fetch(`${apiBase}/api/voice-guide/ask-voice`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({
+        audioBase64: params.audioBase64,
+        mimeType: params.mimeType,
+        leaderName: params.leaderName,
+        leaderTitle: params.leaderTitle,
+        officeName: params.officeName,
+        currentSection: params.currentSection,
+      }),
     });
     const data = (await res.json().catch(() => null)) as {
       segments?: SpeechSegment[];
@@ -573,4 +793,24 @@ export async function askSwahiliGuideBotByVoice(params: {
       error: 'Mtandao haujaweza kuwasiliana na seva ya sauti kwa sasa.',
     };
   }
+}
+
+export function getBrowserSpeechRecognitionCtor():
+  | (new () => {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: (() => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    })
+  | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: new () => never;
+    webkitSpeechRecognition?: new () => never;
+  };
+  return (win.SpeechRecognition || win.webkitSpeechRecognition || null) as never;
 }

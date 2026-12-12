@@ -24,6 +24,8 @@ import {
 import {
   askSwahiliGuideBot,
   askSwahiliGuideBotByVoice,
+  getBrowserSpeechRecognitionCtor,
+  resolveVoiceApiBaseUrl,
   SwahiliVoicePlayer,
   type VoicePersona,
   type VoicePlaybackStatus,
@@ -40,6 +42,7 @@ interface SwahiliVoiceGuideBotProps {
   isAdmin: boolean;
   activeTab: NavTab;
   onNavigate: (tab: NavTab) => void;
+  voiceApiBaseUrl?: string;
 }
 
 type CheckpointPhase =
@@ -66,6 +69,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
   isAdmin,
   activeTab,
   onNavigate,
+  voiceApiBaseUrl,
 }) => {
   const chapters = useMemo(
     () =>
@@ -106,9 +110,10 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
   } | null>(null);
   const [qaError, setQaError] = useState<string | null>(null);
 
-  // Voice recording for spoken questions
+  // Voice recording & speech recognition for spoken questions
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
   const [recordingQuestion, setRecordingQuestion] = useState(false);
 
   const continuousRef = useRef(continuousTour);
@@ -117,6 +122,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
   const voiceRef = useRef(voicePersona);
   const rateRef = useRef(playbackRate);
   const chaptersRef = useRef(chapters);
+  const voiceApiBaseRef = useRef(voiceApiBaseUrl);
 
   continuousRef.current = continuousTour;
   askCheckpointsRef.current = askCheckpoints;
@@ -124,6 +130,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
   voiceRef.current = voicePersona;
   rateRef.current = playbackRate;
   chaptersRef.current = chapters;
+  voiceApiBaseRef.current = voiceApiBaseUrl;
 
   const currentChapter = chapters[selectedIndex] || chapters[0];
 
@@ -156,6 +163,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
         segments: target.segments,
         voiceName: voiceRef.current,
         playbackRate: rateRef.current,
+        voiceApiBaseUrl: voiceApiBaseRef.current,
         onStatusChange: handleAudioStatus,
         onSegmentChange: (current, total) => setSegmentProgress({ current: current + 1, total }),
         onEnded: () => {
@@ -164,6 +172,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
             void playerRef.current?.playSequence({
               segments: [
                 {
+                  staticAudioKey: target.checkpoint.questionStaticAudioKey,
                   text: target.checkpoint.questionAudioText,
                   pauseAfterMs: 0,
                   styleHint: 'Warm inquisitive gentle question asking if the listener understood clearly.',
@@ -171,6 +180,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
               ],
               voiceName: voiceRef.current,
               playbackRate: rateRef.current,
+              voiceApiBaseUrl: voiceApiBaseRef.current,
               onStatusChange: handleAudioStatus,
               onEnded: () => {
                 setCheckpointPhase('awaiting_reply');
@@ -205,6 +215,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
           mediaRecorderRef.current.stop();
         }
+        speechRecRef.current?.stop();
       } catch {
         // ignore
       }
@@ -250,12 +261,14 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
     void playerRef.current.playSequence({
       segments: [
         {
+          staticAudioKey: target.checkpoint.yesAckStaticAudioKey,
           text: target.checkpoint.yesAckAudioText,
           pauseAfterMs: hasNext ? 1100 : 0,
         },
       ],
       voiceName: voiceRef.current,
       playbackRate: rateRef.current,
+      voiceApiBaseUrl: voiceApiBaseRef.current,
       onStatusChange: handleAudioStatus,
       onEnded: () => {
         setCheckpointPhase('none');
@@ -276,6 +289,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
       segments: target.checkpoint.clarifySegments,
       voiceName: voiceRef.current,
       playbackRate: rateRef.current,
+      voiceApiBaseUrl: voiceApiBaseRef.current,
       onStatusChange: handleAudioStatus,
       onSegmentChange: (current, total) => setSegmentProgress({ current: current + 1, total }),
       onEnded: () => {
@@ -297,6 +311,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
         segments,
         voiceName: voiceRef.current,
         playbackRate: rateRef.current,
+        voiceApiBaseUrl: voiceApiBaseRef.current,
         onStatusChange: (st, detail) => {
           handleAudioStatus(st, detail);
           if (st === 'idle') setSpeakingCustomAnswer(false);
@@ -329,6 +344,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
       leaderTitle: title,
       officeName,
       currentSection: activeSectionLabel,
+      voiceApiBaseUrl: voiceApiBaseRef.current,
     });
 
     setAskingBot(false);
@@ -344,11 +360,74 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
   const handleToggleVoiceRecord = async () => {
     if (askingBot) return;
 
-    if (recordingQuestion && mediaRecorderRef.current) {
+    if (recordingQuestion) {
+      if (speechRecRef.current) {
+        try {
+          speechRecRef.current.stop();
+        } catch {
+          setRecordingQuestion(false);
+        }
+        return;
+      }
+      if (mediaRecorderRef.current) {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          setRecordingQuestion(false);
+        }
+      }
+      return;
+    }
+
+    const apiBase = resolveVoiceApiBaseUrl(voiceApiBaseRef.current);
+
+    // On GitHub Pages without a separate live backend, use native browser Swahili speech recognition
+    if (apiBase === null) {
+      const SpeechRecCtor = getBrowserSpeechRecognitionCtor();
+      if (!SpeechRecCtor) {
+        setQaError(
+          'Andika swali lako kwenye kisanduku hapo chini au bofya moja ya maswali ya haraka ili usikilize jibu la sauti.',
+        );
+        return;
+      }
+      playerRef.current?.unlockAudioContextSync();
+      playerRef.current?.stop(true);
+      setQaError(null);
+
       try {
-        mediaRecorderRef.current.stop();
+        const rec = new SpeechRecCtor();
+        rec.lang = 'sw-TZ';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        let answered = false;
+
+        rec.onresult = (ev) => {
+          const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+          if (transcript.length >= 2) {
+            answered = true;
+            setRecordingQuestion(false);
+            void handleAskQuestion(transcript);
+          }
+        };
+        rec.onerror = () => {
+          setRecordingQuestion(false);
+          if (!answered) {
+            setQaError(
+              'Sauti haikusikika vizuri. Andika swali lako hapo chini au bofya maswali ya haraka.',
+            );
+          }
+        };
+        rec.onend = () => {
+          setRecordingQuestion(false);
+          speechRecRef.current = null;
+        };
+
+        speechRecRef.current = rec;
+        setRecordingQuestion(true);
+        rec.start();
       } catch {
         setRecordingQuestion(false);
+        setQaError('Ruhusu maiki au andika swali lako hapo chini ili usikilize jibu la sauti.');
       }
       return;
     }
@@ -412,6 +491,7 @@ export const SwahiliVoiceGuideBot: React.FC<SwahiliVoiceGuideBotProps> = ({
             leaderTitle: title,
             officeName,
             currentSection: activeSectionLabel,
+            voiceApiBaseUrl: voiceApiBaseRef.current,
           });
 
           setAskingBot(false);

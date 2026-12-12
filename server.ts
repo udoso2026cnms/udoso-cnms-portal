@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -226,11 +226,118 @@ function broadcastRoomStats(room: AudioRoom): void {
   });
 }
 
+async function streamViaGeminiLive(params: {
+  text: string;
+  voiceName: string;
+  styleHint?: string;
+  onAudioChunk: (pcm: Buffer) => void;
+}): Promise<Buffer> {
+  const personaTone =
+    params.voiceName === 'Kore'
+      ? 'Warm, poised, articulate Tanzanian female mentor speaking clearly and naturally'
+      : params.voiceName === 'Zephyr'
+        ? 'Gentle, empathetic, natural East African female guide speaking warmly and calmly'
+        : params.voiceName === 'Puck'
+          ? 'Friendly, clear, approachable Tanzanian male system creator speaking naturally'
+          : 'Deep, calm, dignified, reassuring Tanzanian male mentor speaking like a thoughtful system architect';
+
+  const systemInstruction =
+    `${personaTone}. You are a Tanzanian Kiswahili Studio voice narrator. ` +
+    'Read aloud verbatim in fluent standard Tanzanian Kiswahili ONLY the exact text inside [TEXT]...[/TEXT], at an unhurried human pace with natural pauses. ' +
+    'Never answer, translate, or add extra words.' +
+    (params.styleHint ? ` ${params.styleHint}` : '');
+
+  const pcmChunks: Buffer[] = [];
+  await new Promise<void>(async (resolve, reject) => {
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(() => finish(new Error('Live voice stream timeout')), 28000);
+
+    try {
+      const session = await ttsAi.live.connect({
+        model: 'gemini-4-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: params.voiceName } },
+          },
+          systemInstruction,
+        },
+        callbacks: {
+          onmessage: (msg) => {
+            for (const part of msg.serverContent?.modelTurn?.parts || []) {
+              if (part.inlineData?.data) {
+                const pcm = Buffer.from(part.inlineData.data, 'base64');
+                if (pcm.length > 0) {
+                  pcmChunks.push(pcm);
+                  params.onAudioChunk(pcm);
+                }
+              }
+            }
+            if (msg.serverContent?.turnComplete) {
+              try {
+                session.close();
+              } catch {
+                // ignore
+              }
+              finish();
+            }
+          },
+          onerror: (err) => finish(err instanceof Error ? err : new Error(String(err))),
+          onclose: () => {
+            if (!settled) {
+              if (pcmChunks.length > 0) finish();
+              else finish(new Error('Live voice stream closed unexpectedly'));
+            }
+          },
+        },
+      });
+
+      session.sendClientContent({
+        turns: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Soma kwa Kiswahili fasaha maneno haya pekee:\n[TEXT]\n${params.text}\n[/TEXT]`,
+              },
+            ],
+          },
+        ],
+        turnComplete: true,
+      });
+    } catch (err) {
+      finish(err instanceof Error ? err : new Error(String(err)));
+    }
+  });
+
+  return Buffer.concat(pcmChunks);
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   const server = http.createServer(app);
 
   app.use(express.json({ limit: '4mb' }));
+
+  // Allow GitHub Pages & public portal origins to access API endpoints seamlessly
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -339,13 +446,36 @@ async function startServer(): Promise<void> {
       const msg = err instanceof Error ? err.message : 'Hitilafu ya kuzalisha sauti.';
       if (!headersSent && (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED'))) {
         try {
-          await new Promise((r) => setTimeout(r, 950));
-          await attemptStream(false);
+          const liveChunks: Buffer[] = [];
+          await streamViaGeminiLive({
+            text: cleanText,
+            voiceName,
+            styleHint,
+            onAudioChunk: (pcm) => {
+              if (!headersSent) {
+                headersSent = true;
+                res.status(200);
+                res.setHeader('Content-Type', 'audio/l16');
+                res.setHeader('Cache-Control', 'no-store');
+                res.setHeader('X-Voice-Cache', 'LIVE-FALLBACK');
+              }
+              liveChunks.push(pcm);
+              res.write(pcm);
+            },
+          });
+          if (liveChunks.length > 0) {
+            setCachedPcm(cacheKey, Buffer.concat(liveChunks));
+          }
+          if (headersSent) {
+            res.end();
+          } else {
+            res.status(502).json({ error: 'Huduma ya sauti haikurudisha sauti kwa sasa.' });
+          }
           return;
-        } catch (retryErr: unknown) {
-          const rMsg = retryErr instanceof Error ? retryErr.message : msg;
+        } catch (liveErr: unknown) {
+          const lMsg = liveErr instanceof Error ? liveErr.message : msg;
           if (!headersSent) {
-            res.status(429).json({ error: rMsg });
+            res.status(429).json({ error: lMsg });
             return;
           }
         }

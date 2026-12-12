@@ -84,6 +84,7 @@ export const AdminVaultView: React.FC = () => {
   const [publicPortalUrl, setPublicPortalUrl] = useState(
     branding.publicPortalUrl || DEFAULT_PUBLIC_PORTAL_URL,
   );
+  const [voiceApiBaseUrl, setVoiceApiBaseUrl] = useState(branding.voiceApiBaseUrl || '');
   const [udomLogo, setUdomLogo] = useState(branding.udomLogoDataUrl || '');
   const [udosoLogo, setUdosoLogo] = useState(branding.udosoLogoDataUrl || '');
   const [headerBarColors, setHeaderBarColors] = useState<string[]>(
@@ -141,6 +142,7 @@ export const AdminVaultView: React.FC = () => {
     setFooterContact(branding.footerContact);
     setAcademicYear(branding.academicYear);
     setPublicPortalUrl(branding.publicPortalUrl || DEFAULT_PUBLIC_PORTAL_URL);
+    setVoiceApiBaseUrl(branding.voiceApiBaseUrl || '');
     setUdomLogo(branding.udomLogoDataUrl || '');
     setUdosoLogo(branding.udosoLogoDataUrl || '');
     if (branding.headerBarColors && branding.headerBarColors.length === 5) {
@@ -256,12 +258,14 @@ export const AdminVaultView: React.FC = () => {
     try {
       const cleanedPublicUrl =
         normalizePortalBaseUrl(publicPortalUrl) || DEFAULT_PUBLIC_PORTAL_URL;
+      const cleanedVoiceApiUrl = voiceApiBaseUrl.trim().replace(/\/+$/, '');
       const payload: Record<string, unknown> = {
         footerLine1: footerLine1.trim(),
         footerLine2: footerLine2.trim(),
         footerContact: footerContact.trim(),
         academicYear: academicYear.trim() || '2026/2027',
         publicPortalUrl: cleanedPublicUrl,
+        voiceApiBaseUrl: cleanedVoiceApiUrl,
         headerBarColors:
           headerBarColors.length === 5 ? headerBarColors : [...DEFAULT_HEADER_BAR_COLORS],
         headerBarHeightPx: Math.max(1, Math.min(12, Math.round(headerBarHeightPx || 3))),
@@ -273,6 +277,7 @@ export const AdminVaultView: React.FC = () => {
       if (udosoLogo) payload.udosoLogoDataUrl = udosoLogo;
       await setDoc(doc(db, 'settings', 'branding'), payload, { merge: true });
       setPublicPortalUrl(cleanedPublicUrl);
+      setVoiceApiBaseUrl(cleanedVoiceApiUrl);
       setBrandingFeedback('Nembo, mstari wa kichwa, link ya umma na taarifa za footer zimehifadhiwa rasmi.');
     } catch (err) {
       setErrorMessage(
@@ -964,6 +969,21 @@ export const AdminVaultView: React.FC = () => {
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 QR Codes zote za Vikao na Live Presentation zitatumia anuani hii ya umma ili wanafunzi na viongozi wafungue moja kwa moja bila kuhitaji ruhusa ya ziada.
+              </p>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Anuani ya Seva ya Ziada ya Sauti/AI (Hiari — Mfano https://seva-yako.onrender.com)
+              </label>
+              <input
+                type="url"
+                value={voiceApiBaseUrl}
+                onChange={(e) => setVoiceApiBaseUrl(e.target.value)}
+                placeholder="Acha wazi kama unatumia sauti zilizowekwa ndani ya GitHub Pages"
+                className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Mwongozo wa sauti na maswali ya mfumo tayari vinafanya kazi moja kwa moja kwenye GitHub Pages. Ukipenda kuunganisha seva binafsi kwa maswali mapya ya nje ya mtandao, weka link yake hapa.
               </p>
             </div>
           </div>
