@@ -781,6 +781,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PublicSurveyDoc": {
+      "title": "PublicSurveyDoc",
+      "description": "Public online student census/research survey configuration published by Katibu Mkuu Mtendaji with institutional branding.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "introduction": { "type": "string", "maxLength": 2500 },
+        "academicYear": { "type": "string", "maxLength": 30 },
+        "inServiceWhatsAppUrl": { "type": "string", "maxLength": 300 },
+        "isOpen": { "type": "boolean" },
+        "udomLogoDataUrl": { "type": "string", "maxLength": 250000 },
+        "udosoLogoDataUrl": { "type": "string", "maxLength": 250000 },
+        "headerBarColors": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "subtitle",
+        "introduction",
+        "academicYear",
+        "inServiceWhatsAppUrl",
+        "isOpen",
+        "headerBarColors",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "SurveyResponseDoc": {
+      "title": "SurveyResponseDoc",
+      "description": "Student response submitted to a CNMS online research survey (PII-isolated; Admin read-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "surveyId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "gender": { "type": "string", "enum": ["mwanamke", "mwanaume"] },
+        "regNo": { "type": "string", "maxLength": 50 },
+        "studyYear": { "type": "string", "enum": ["mwaka_1", "mwaka_2", "mwaka_3"] },
+        "programCode": { "type": "string", "maxLength": 80 },
+        "programLabel": { "type": "string", "maxLength": 160 },
+        "residenceType": { "type": "string", "enum": ["in_campus", "out_of_campus"] },
+        "campusBlock": { "type": "string", "maxLength": 40 },
+        "offCampusLocation": { "type": "string", "maxLength": 160 },
+        "registrationCompleted": { "type": "boolean" },
+        "registrationIncompleteReason": { "type": "string", "maxLength": 800 },
+        "isEmployed": { "type": "boolean" },
+        "employmentSector": { "type": "string", "enum": ["serikalini", "private", ""] },
+        "hasDisability": { "type": "boolean" },
+        "disabilityDetails": { "type": "string", "maxLength": 500 },
+        "hasUrgentChallenge": { "type": "boolean" },
+        "urgentChallengeDetails": { "type": "string", "maxLength": 1000 },
+        "isHeslbBeneficiary": { "type": "boolean" },
+        "hasTalentOrIdea": { "type": "boolean" },
+        "talentOrIdeaDetails": { "type": "string", "maxLength": 1000 },
+        "whatsappPhone": { "type": "string", "maxLength": 30 },
+        "inServiceGroupJoined": { "type": "boolean" },
+        "submittedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "surveyId",
+        "fullName",
+        "gender",
+        "regNo",
+        "studyYear",
+        "programCode",
+        "programLabel",
+        "residenceType",
+        "campusBlock",
+        "offCampusLocation",
+        "registrationCompleted",
+        "registrationIncompleteReason",
+        "isEmployed",
+        "employmentSector",
+        "hasDisability",
+        "disabilityDetails",
+        "hasUrgentChallenge",
+        "urgentChallengeDetails",
+        "isHeslbBeneficiary",
+        "hasTalentOrIdea",
+        "talentOrIdeaDetails",
+        "whatsappPhone",
+        "inServiceGroupJoined",
+        "submittedAtIso",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -907,6 +999,14 @@
     "/meetingMinutes/{minuteId}": {
       "schema": { "$ref": "#/entities/MeetingMinute" },
       "description": "Official meeting minutes scoped strictly per office/secretariat."
+    },
+    "/publicSurveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/PublicSurveyDoc" },
+      "description": "Published CNMS student survey metadata and institutional logos."
+    },
+    "/surveys/{surveyId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/SurveyResponseDoc" },
+      "description": "Student submissions for a CNMS online survey (Admin read/delete only)."
     }
   }
 }

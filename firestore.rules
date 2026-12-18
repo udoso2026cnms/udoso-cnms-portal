@@ -911,6 +911,87 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidPublicSurvey(data, surveyId) {
+      return data.keys().hasAll([
+          'id', 'title', 'subtitle', 'introduction', 'academicYear',
+          'inServiceWhatsAppUrl', 'isOpen', 'headerBarColors',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'subtitle', 'introduction', 'academicYear',
+          'inServiceWhatsAppUrl', 'isOpen', 'udomLogoDataUrl', 'udosoLogoDataUrl',
+          'headerBarColors', 'updatedByUid', 'updatedAt'
+        ])
+        && data.id is string && data.id == surveyId && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 240
+        && data.introduction is string && data.introduction.size() >= 2 && data.introduction.size() <= 2500
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30
+        && data.inServiceWhatsAppUrl is string && data.inServiceWhatsAppUrl.size() >= 10 && data.inServiceWhatsAppUrl.size() <= 300
+        && data.isOpen is bool
+        && (!('udomLogoDataUrl' in data) || (data.udomLogoDataUrl is string && data.udomLogoDataUrl.size() <= 250000))
+        && (!('udosoLogoDataUrl' in data) || (data.udosoLogoDataUrl is string && data.udosoLogoDataUrl.size() <= 250000))
+        && isBoundedStringList(data.headerBarColors, 5) && data.headerBarColors.size() == 5
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSurveyResponse(data, surveyId, responseId) {
+      return data.keys().hasAll([
+          'id', 'surveyId', 'fullName', 'gender', 'regNo',
+          'studyYear', 'programCode', 'programLabel', 'residenceType',
+          'campusBlock', 'offCampusLocation', 'registrationCompleted',
+          'registrationIncompleteReason', 'isEmployed', 'employmentSector',
+          'hasDisability', 'disabilityDetails', 'hasUrgentChallenge',
+          'urgentChallengeDetails', 'isHeslbBeneficiary', 'hasTalentOrIdea',
+          'talentOrIdeaDetails', 'whatsappPhone', 'inServiceGroupJoined',
+          'submittedAtIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'surveyId', 'fullName', 'gender', 'regNo',
+          'studyYear', 'programCode', 'programLabel', 'residenceType',
+          'campusBlock', 'offCampusLocation', 'registrationCompleted',
+          'registrationIncompleteReason', 'isEmployed', 'employmentSector',
+          'hasDisability', 'disabilityDetails', 'hasUrgentChallenge',
+          'urgentChallengeDetails', 'isHeslbBeneficiary', 'hasTalentOrIdea',
+          'talentOrIdeaDetails', 'whatsappPhone', 'inServiceGroupJoined',
+          'submittedAtIso', 'createdAt'
+        ])
+        && data.id is string && data.id == responseId && isValidId(data.id)
+        && data.surveyId is string && data.surveyId == surveyId && isValidId(data.surveyId)
+        && data.fullName is string && data.fullName.size() >= 3 && data.fullName.size() <= 140
+        && data.gender in ['mwanamke', 'mwanaume']
+        && data.regNo is string && data.regNo.size() >= 4 && data.regNo.size() <= 50
+        && data.studyYear in ['mwaka_1', 'mwaka_2', 'mwaka_3']
+        && data.programCode is string && data.programCode.size() >= 2 && data.programCode.size() <= 80
+        && data.programLabel is string && data.programLabel.size() >= 2 && data.programLabel.size() <= 160
+        && data.residenceType in ['in_campus', 'out_of_campus']
+        && data.campusBlock is string && data.campusBlock.size() <= 40
+        && data.offCampusLocation is string && data.offCampusLocation.size() <= 160
+        && (data.residenceType != 'in_campus' || data.campusBlock.size() >= 2)
+        && (data.residenceType != 'out_of_campus' || data.offCampusLocation.size() >= 2)
+        && data.registrationCompleted is bool
+        && data.registrationIncompleteReason is string && data.registrationIncompleteReason.size() <= 800
+        && (data.registrationCompleted == true || data.registrationIncompleteReason.size() >= 3)
+        && data.isEmployed is bool
+        && data.employmentSector in ['serikalini', 'private', '']
+        && (data.isEmployed == false || data.employmentSector in ['serikalini', 'private'])
+        && data.hasDisability is bool
+        && data.disabilityDetails is string && data.disabilityDetails.size() <= 500
+        && data.hasUrgentChallenge is bool
+        && data.urgentChallengeDetails is string && data.urgentChallengeDetails.size() <= 1000
+        && (data.hasUrgentChallenge == false || data.urgentChallengeDetails.size() >= 3)
+        && data.isHeslbBeneficiary is bool
+        && data.hasTalentOrIdea is bool
+        && data.talentOrIdeaDetails is string && data.talentOrIdeaDetails.size() <= 1000
+        && (data.hasTalentOrIdea == false || data.talentOrIdeaDetails.size() >= 3)
+        && data.whatsappPhone is string && data.whatsappPhone.size() >= 9 && data.whatsappPhone.size() <= 30
+        && data.inServiceGroupJoined is bool
+        && (data.isEmployed == false || data.inServiceGroupJoined == true)
+        && data.submittedAtIso is string && data.submittedAtIso.size() >= 10 && data.submittedAtIso.size() <= 40
+        && data.createdAt == request.time;
+    }
+
     // ------------------------------------------------------------------
     // Collection Rules
     // ------------------------------------------------------------------
@@ -1725,6 +1806,28 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/publicPresentations/$(meetingId)).data.officeId == getAccount().officeId
           );
       }
+    }
+
+    // Public Online Student Survey Configuration (Katibu Mkuu Mtendaji publishes; students read single doc)
+    match /publicSurveys/{surveyId} {
+      allow get: if isValidId(surveyId);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(surveyId)
+        && isAdmin()
+        && isValidPublicSurvey(incoming(), surveyId);
+      allow delete: if isValidId(surveyId) && isAdmin();
+    }
+
+    // CNMS Student Survey Submissions (Public create while open; Katibu Mkuu Admin read/delete only)
+    match /surveys/{surveyId}/responses/{responseId} {
+      allow get, list: if isValidId(surveyId) && isAdmin();
+      allow create: if isValidId(surveyId)
+        && isValidId(responseId)
+        && exists(/databases/$(database)/documents/publicSurveys/$(surveyId))
+        && get(/databases/$(database)/documents/publicSurveys/$(surveyId)).data.isOpen == true
+        && isValidSurveyResponse(incoming(), surveyId, responseId);
+      allow update: if false;
+      allow delete: if isValidId(surveyId) && isValidId(responseId) && isAdmin();
     }
   }
 }

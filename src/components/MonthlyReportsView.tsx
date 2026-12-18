@@ -13,11 +13,14 @@ import {
   Lock,
   Pencil,
   Plus,
+  RotateCcw,
   Save,
   Send,
+  Sparkles,
   Trash2,
   Upload,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -42,6 +45,10 @@ import {
 import { computeOfficeAllowedEmails } from '../lib/accessHelpers';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { resolvePublicPortalBaseUrl } from '../lib/portalUrl';
+import {
+  APPROVED_HATUA_OPTIONS,
+  generateReportFieldsWithAi,
+} from '../lib/reportAiClient';
 import { exportReportToDocx, exportReportToPdf } from '../lib/reportExporters';
 import {
   buildCumulativeReminderWhatsAppMessage,
@@ -124,6 +131,20 @@ export const MonthlyReportsView: React.FC = () => {
   const [savingLog, setSavingLog] = useState<boolean>(false);
   const [editingLog, setEditingLog] = useState<DailyActivityLog | null>(null);
   const [pendingDeleteLog, setPendingDeleteLog] = useState<DailyActivityLog | null>(null);
+
+  // AI Monthly Reporting Assistant state (Human-in-the-loop: never auto-saves)
+  const [entryMode, setEntryMode] = useState<'manual' | 'ai'>('manual');
+  const [aiRawDescription, setAiRawDescription] = useState<string>('');
+  const [aiClarificationQuestion, setAiClarificationQuestion] = useState<string | null>(null);
+  const [aiClarificationAnswer, setAiClarificationAnswer] = useState<string>('');
+  const [aiGenerating, setAiGenerating] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiDraft, setAiDraft] = useState<{
+    tukio: string;
+    utekelezaji: string;
+    hatuaStatus: string;
+    hatua: string;
+  } | null>(null);
 
   // Firestore data
   const [officeLogs, setOfficeLogs] = useState<DailyActivityLog[]>([]);
@@ -544,8 +565,77 @@ export const MonthlyReportsView: React.FC = () => {
     setTukio('');
     setUtekelezaji('');
     setCustomDisplayDate('');
-    setHatua('Kwa taarifa');
+    setHatua('Kwa Taarifa.');
     setIsNoActivity(false);
+    setAiRawDescription('');
+    setAiClarificationQuestion(null);
+    setAiClarificationAnswer('');
+    setAiDraft(null);
+    setAiError(null);
+    setEntryMode('manual');
+  };
+
+  const handleGenerateAiReport = async (withClarification = false) => {
+    if (!userAccount || isLockedForLeader || isNoActivity) return;
+    if (!aiRawDescription.trim() || aiRawDescription.trim().length < 4) {
+      setAiError('Tafadhali andika kwanza maelezo mafupi ya shughuli iliyofanyika.');
+      return;
+    }
+    if (withClarification && !aiClarificationAnswer.trim()) {
+      setAiError('Tafadhali jibu swali la ufafanuzi kwanza ili AI ikamilishe kwa usahihi.');
+      return;
+    }
+    setAiError(null);
+    setAiGenerating(true);
+    const displayDate = customDisplayDate.trim() || formatDisplayDateFromIso(dateKey);
+    const res = await generateReportFieldsWithAi({
+      description: aiRawDescription,
+      clarificationAnswer: withClarification ? aiClarificationAnswer : '',
+      officeName: currentOffice?.name || 'UDOSO-CNMS',
+      officeShortName: currentOffice?.shortName || 'CNMS',
+      leaderName: userAccount.fullName,
+      leaderTitle: userAccount.title,
+      displayDate,
+      apiBaseUrl: branding.voiceApiBaseUrl,
+    });
+    setAiGenerating(false);
+
+    if (res.error || !res.data) {
+      setAiError(res.error || 'Imeshindwa kuandaa rasimu ya ripoti kwa AI.');
+      return;
+    }
+
+    if (res.data.needsClarification && res.data.clarificationQuestion) {
+      setAiClarificationQuestion(res.data.clarificationQuestion);
+      if (res.data.tukio || res.data.utekelezaji) {
+        setAiDraft({
+          tukio: res.data.tukio,
+          utekelezaji: res.data.utekelezaji,
+          hatuaStatus: res.data.hatuaStatus || '',
+          hatua: res.data.hatua || '',
+        });
+      }
+      return;
+    }
+
+    setAiClarificationQuestion(null);
+    setAiDraft({
+      tukio: res.data.tukio,
+      utekelezaji: res.data.utekelezaji,
+      hatuaStatus: res.data.hatuaStatus,
+      hatua: res.data.hatua,
+    });
+  };
+
+  const handleAcceptAiDraft = () => {
+    if (!aiDraft) return;
+    setTukio(aiDraft.tukio.trim());
+    setUtekelezaji(aiDraft.utekelezaji.trim());
+    setHatua(aiDraft.hatua.trim() || 'Kwa Taarifa.');
+    setEntryMode('manual');
+    setFeedback(
+      'Rasimu ya AI imewekwa kwenye fomu. Tafadhali hakiki tena kisha bofya "Ongeza Tukio Kwenye Ripoti" ili kuhifadhi.',
+    );
   };
 
   const handleStartEditLog = (log: DailyActivityLog) => {
@@ -561,6 +651,10 @@ export const MonthlyReportsView: React.FC = () => {
     setTukio(log.isNoActivity ? '' : log.tukio);
     setUtekelezaji(log.isNoActivity ? '' : log.utekelezaji);
     setHatua(log.isNoActivity ? 'Kwa taarifa' : log.hatua || 'Kwa taarifa');
+    setEntryMode('manual');
+    setAiDraft(null);
+    setAiClarificationQuestion(null);
+    setAiError(null);
     setFeedback(null);
     setErrorMsg(null);
   };
@@ -1720,47 +1814,292 @@ export const MonthlyReportsView: React.FC = () => {
 
             {!isNoActivity && (
               <>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    TUKIO
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Mfano: Ushiriki katika kikao cha Kamati ya Mapokezi"
-                    value={tukio}
-                    disabled={isLockedForLeader}
-                    onChange={(e) => setTukio(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50"
-                  />
-                </div>
+                {!isLockedForLeader && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                    <span className="text-[11px] font-semibold text-slate-700 pl-1">
+                      Njia ya Kuandika Ripoti:
+                    </span>
+                    <div className="inline-flex rounded-lg bg-white p-0.5 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode('manual')}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                          entryMode === 'manual'
+                            ? 'bg-[#0B1F3A] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Andika Mwenyewe
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode('ai')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                          entryMode === 'ai'
+                            ? 'bg-[#1D4ED8] text-white'
+                            : 'text-blue-800 hover:bg-blue-50'
+                        }`}
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        Msaidizi wa AI (UDOSO)
+                      </button>
+                    </div>
+                  </div>
+                )}
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    UTEKELEZAJI
-                  </label>
-                  <textarea
-                    rows={4}
-                    placeholder="Eleza kwa kina namna sekretarieti/ofisi ilivyotekeleza tukio hili..."
-                    value={utekelezaji}
-                    disabled={isLockedForLeader}
-                    onChange={(e) => setUtekelezaji(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50"
-                  />
-                </div>
+                {entryMode === 'ai' && !isLockedForLeader ? (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-[#0B1F3A] flex items-center gap-1.5">
+                          <Wand2 className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                          Msaidizi wa AI wa Ripoti za UDOSO-CNMS
+                        </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Andika kwa kawaida (Kiswahili, Kiingereza au mchanganyiko) kilichofanyika, mahali, washiriki, maamuzi au hatua iliyobaki. AI haitunga taarifa zisizopo na hutumia ofisi yako (<span className="font-semibold text-slate-800">{currentOffice?.shortName}</span>).
+                        </p>
+                      </div>
+                    </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    HATUA
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Mfano: Kwa taarifa / Zoezi limekamilika / Utekelezaji unaendelea"
-                    value={hatua}
-                    disabled={isLockedForLeader}
-                    onChange={(e) => setHatua(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Eleza kwa ufupi au kawaida kilichofanyika *
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={aiRawDescription}
+                        onChange={(e) => setAiRawDescription(e.target.value)}
+                        placeholder="Mfano: Leo tulikutana na viongozi wa bodi ya mikopo chuoni ofisini kwa gavana kujadili wanafunzi 15 waliokosa allocation. Tulikubaliana majina yao yapelekwe kwa Dean of Students kesho asubuhi kwa hatua zaidi."
+                        className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-blue-200 rounded-lg focus:border-blue-600"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={aiGenerating}
+                        onClick={() => void handleGenerateAiReport(false)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-lg disabled:opacity-50"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {aiGenerating ? 'AI inaandaa ripoti rasmi...' : 'Tengeneza TUKIO, UTEKELEZAJI na HATUA'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode('manual')}
+                        className="px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                      >
+                        Rudi Kujaza Mwenyewe
+                      </button>
+                    </div>
+
+                    {aiError && (
+                      <div className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                        {aiError}
+                      </div>
+                    )}
+
+                    {aiClarificationQuestion && (
+                      <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
+                        <p className="text-xs font-bold text-amber-950">
+                          Ufafanuzi Unahitajika Ili Kuchagua HATUA Sahihi:
+                        </p>
+                        <p className="text-xs text-amber-900">{aiClarificationQuestion}</p>
+                        <input
+                          type="text"
+                          value={aiClarificationAnswer}
+                          onChange={(e) => setAiClarificationAnswer(e.target.value)}
+                          placeholder="Andika ufafanuzi mfupi hapa..."
+                          className="w-full px-3 py-1.5 text-xs bg-white border border-amber-300 rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          disabled={aiGenerating}
+                          onClick={() => void handleGenerateAiReport(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-50"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {aiGenerating ? 'Inakamilisha...' : 'Kamilisha Rasimu Kwa Ufafanuzi Huu'}
+                        </button>
+                      </div>
+                    )}
+
+                    {aiDraft && (
+                      <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-3 shadow-xs">
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                          <span className="text-xs font-bold text-emerald-900">
+                            Mapendekezo ya AI (Hariri kabla ya kukubali)
+                          </span>
+                          <button
+                            type="button"
+                            disabled={aiGenerating}
+                            onClick={() => void handleGenerateAiReport(Boolean(aiClarificationAnswer.trim()))}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            Tengeneza Upya
+                          </button>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            1. TUKIO (Unaweza kuhariri)
+                          </label>
+                          <input
+                            type="text"
+                            value={aiDraft.tukio}
+                            onChange={(e) =>
+                              setAiDraft((prev) =>
+                                prev ? { ...prev, tukio: e.target.value } : prev,
+                              )
+                            }
+                            className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            2. UTEKELEZAJI (Unaweza kuhariri)
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={aiDraft.utekelezaji}
+                            onChange={(e) =>
+                              setAiDraft((prev) =>
+                                prev ? { ...prev, utekelezaji: e.target.value } : prev,
+                              )
+                            }
+                            className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] font-bold text-slate-700">
+                            3. HATUA (Hadhi ya Kiutawala — Unaweza kuhariri)
+                          </label>
+                          <select
+                            value={aiDraft.hatuaStatus}
+                            onChange={(e) => {
+                              const picked = APPROVED_HATUA_OPTIONS.find(
+                                (opt) => opt.code === e.target.value,
+                              );
+                              setAiDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      hatuaStatus: e.target.value,
+                                      hatua: picked ? `${picked.label}.` : prev.hatua,
+                                    }
+                                  : prev,
+                              );
+                            }}
+                            className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-slate-50"
+                          >
+                            <option value="">-- Chagua Hadhi ya Kiutawala (Hiari) --</option>
+                            {APPROVED_HATUA_OPTIONS.map((opt) => (
+                              <option key={opt.code} value={opt.code}>
+                                {opt.code} — {opt.hint}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={aiDraft.hatua}
+                            onChange={(e) =>
+                              setAiDraft((prev) =>
+                                prev ? { ...prev, hatua: e.target.value } : prev,
+                              )
+                            }
+                            className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={handleAcceptAiDraft}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Kubali Yote &amp; Weka Kwenye Fomu
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEntryMode('manual')}
+                            className="px-3 py-2 text-xs font-medium text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50"
+                          >
+                            Rudi Manual
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        TUKIO
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Mfano: Ushiriki katika kikao cha Kamati ya Mapokezi"
+                        value={tukio}
+                        disabled={isLockedForLeader}
+                        onChange={(e) => setTukio(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        UTEKELEZAJI
+                      </label>
+                      <textarea
+                        rows={4}
+                        placeholder="Eleza kwa kina namna sekretarieti/ofisi ilivyotekeleza tukio hili..."
+                        value={utekelezaji}
+                        disabled={isLockedForLeader}
+                        onChange={(e) => setUtekelezaji(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          HATUA
+                        </label>
+                        {!isLockedForLeader && (
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const opt = APPROVED_HATUA_OPTIONS.find(
+                                (o) => o.code === e.target.value,
+                              );
+                              if (opt) setHatua(`${opt.label}.`);
+                            }}
+                            className="text-[11px] px-2 py-0.5 border border-slate-200 rounded bg-slate-50 text-slate-700 max-w-[210px]"
+                          >
+                            <option value="">Chagua hadhi rasmi...</option>
+                            {APPROVED_HATUA_OPTIONS.map((opt) => (
+                              <option key={opt.code} value={opt.code}>
+                                {opt.code}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Mfano: Kwa Taarifa / Imekamilika / Utekelezaji Unaendelea"
+                        value={hatua}
+                        disabled={isLockedForLeader}
+                        onChange={(e) => setHatua(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50"
+                      />
+                    </div>
+                  </>
+                )}
               </>
             )}
 

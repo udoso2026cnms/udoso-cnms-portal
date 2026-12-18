@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  BarChart3,
   CalendarDays,
   ClipboardList,
   FileSpreadsheet,
@@ -30,6 +31,7 @@ export type NavTab =
   | 'meetings'
   | 'reports'
   | 'congrats'
+  | 'research'
   | 'admin';
 
 interface OverviewProps {
@@ -423,14 +425,24 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
             Viongozi wa {currentOffice?.shortName}
           </div>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => onNavigate('admin')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] hover:underline whitespace-nowrap shrink-0"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Fungua Hifadhi ya Admin
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('research')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:underline whitespace-nowrap shrink-0"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Utafiti &amp; KoboToolbox
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('admin')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] hover:underline whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Fungua Hifadhi ya Admin
+              </button>
+            </div>
           )}
         </div>
 

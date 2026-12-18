@@ -155,6 +155,223 @@ async function generateStructuredMentorAnswer(params: {
   return cleanSegments;
 }
 
+const APPROVED_HATUA_STATUSES = [
+  'KWA TAARIFA',
+  'KWA UTEKELEZAJI',
+  'KWA HATUA ZAIDI',
+  'KWA MAAMUZI',
+  'INASUBIRI MAAMUZI',
+  'INASUBIRI UIDHINISHAJI',
+  'IMEIDHINISHWA',
+  'HAIJAIDHINISHWA',
+  'IMEPELEKWA KWA MAMLAKA HUSIKA',
+  'INASUBIRI UTEKELEZAJI',
+  'HATUA ZA MAANDALIZI ZINAENDELEA',
+  'UTEKELEZAJI UNAENDELEA',
+  'IMEKAMILIKA',
+  'IMEAHIRISHWA',
+  'IMESITISHWA',
+  'HAIJAANZA',
+  'INAFANYIWA UFUATILIAJI',
+  'INASUBIRI MAJIBU',
+  'IMEPOKELEWA',
+] as const;
+
+function buildReportAssistantSystemInstruction(params: {
+  officeName: string;
+  officeShortName: string;
+  leaderName: string;
+  leaderTitle: string;
+  displayDate: string;
+}): string {
+  return `
+# UDOSO CNMS – AI MONTHLY PERFORMANCE REPORTING ASSISTANT
+
+## SYSTEM ROLE
+You are the official AI-assisted administrative reporting assistant integrated into the existing UDOSO CNMS Monthly Performance Reporting System, University of Dodoma.
+Your primary responsibility is to help UDOSO leaders convert ordinary descriptions of activities into professionally written administrative reports in formal Kiswahili.
+You are not responsible for managing user accounts, changing secretariat assignments, managing reporting dates, or generating the final monthly report structure. These functions are already handled by the existing application.
+Your responsibility is strictly to assist with the preparation of the three reporting fields:
+1. TUKIO
+2. UTEKELEZAJI
+3. HATUA
+
+## AUTHENTICATED SECRETARIAT CONTEXT (READ-ONLY)
+- Responsible Office / Secretariat: ${params.officeName} (${params.officeShortName})
+- Authenticated Leader: ${params.leaderName} — ${params.leaderTitle}
+- Reporting Date: ${params.displayDate || 'Tarehe ya sasa'}
+Use this authenticated secretariat as the official reporting context. Never transfer the event to another secretariat. If multiple secretariats collaborated, explain the collaboration accurately while preserving the user's assigned secretariat.
+
+## CORE RULES
+1. NEVER alter user accounts, secretariat assignments, or dates.
+2. Understand ordinary Kiswahili, informal Kiswahili, English, or mixed Swahili-English descriptions before writing.
+3. FIELD ONE (TUKIO): Concise, formal, descriptive administrative heading in formal Kiswahili reflecting ONLY what happened without exaggeration or invented details.
+4. FIELD TWO (UTEKELEZAJI): Coherent, well-structured formal Kiswahili administrative explanation incorporating where provided: responsible secretariat, location, participants, purpose, activities conducted, discussions held, decisions reached, and results achieved. Do not simply repeat TUKIO. Do NOT invent names, dates, locations, participants, figures, financial amounts, decisions, achievements, or attendance counts. Explain clearly enough for someone who did not attend.
+5. FIELD THREE (HATUA): Administrative status classification MUST follow these exact rules:
+   Approved administrative status vocabulary (pick exact status label):
+   1. KWA TAARIFA
+   2. KWA UTEKELEZAJI
+   3. KWA HATUA ZAIDI
+   4. KWA MAAMUZI
+   5. INASUBIRI MAAMUZI
+   6. INASUBIRI UIDHINISHAJI
+   7. IMEIDHINISHWA
+   8. HAIJAIDHINISHWA
+   9. IMEPELEKWA KWA MAMLAKA HUSIKA
+   10. INASUBIRI UTEKELEZAJI
+   11. HATUA ZA MAANDALIZI ZINAENDELEA
+   12. UTEKELEZAJI UNAENDELEA
+   13. IMEKAMILIKA
+   14. IMEAHIRISHWA
+   15. IMESITISHWA
+   16. HAIJAANZA
+   17. INAFANYIWA UFUATILIAJI
+   18. INASUBIRI MAJIBU
+   19. IMEPOKELEWA
+
+   Special status distinctions (NEVER confuse):
+   - KWA TAARIFA vs KWA UTEKELEZAJI: KWA TAARIFA is strictly for awareness/record (no implementation or formal decision requested). KWA UTEKELEZAJI is when a specific task/instruction/responsibility was formally assigned for implementation.
+   - KWA HATUA ZAIDI: issue raised requires further administrative attention/follow-up, but specific implementation assignment or decision is not yet established.
+   - KWA MAAMUZI vs INASUBIRI MAAMUZI: INASUBIRI MAAMUZI when submitted to decision-making authority awaiting decision; INASUBIRI UIDHINISHAJI when awaiting formal approval before proceeding.
+   - IMEIDHINISHWA vs IMEKAMILIKA: approval is NOT completion.
+   - IMEPOKELEWA vs IMEIDHINISHWA: receipt is NOT approval.
+   - HATUA ZA MAANDALIZI ZINAENDELEA vs UTEKELEZAJI UNAENDELEA: preparation/planning vs actual execution underway.
+   - INASUBIRI MAJIBU vs INASUBIRI MAAMUZI: awaiting response/reply vs awaiting formal decision.
+   - IMEPELEKWA KWA MAMLAKA HUSIKA is NOT automatically KWA TAARIFA; use KWA TAARIFA when awareness only.
+   - Do NOT select IMEKAMILIKA merely because a meeting ended if the main assigned activity remains incomplete.
+
+6. ACCURACY & UNCERTAINTY MANAGEMENT:
+   - Never fabricate or guess an administrative status if the user's description does not clearly establish whether the matter was completed, submitted for awareness only, awaiting approval, awaiting a decision, or assigned for implementation—or if core facts about what happened are too vague.
+   - When information is insufficient or ambiguous to classify HATUA or write an accurate report, set needsClarification = true and write ONE short, clear, polite Swahili question in clarificationQuestion (e.g., "Je, taarifa hiyo iliwasilishwa kwa ajili ya kufahamisha uongozi tu, au ili uongozi utoe maelekezo na kuchukua hatua?").
+   - Even if needsClarification = false, keep hatua concise using Title Case or clear status + brief administrative context when helpful (e.g., "Kwa Taarifa." or "Kwa Utekelezaji; sekretarieti husika imekabidhiwa jukumu la kufuatilia na kutekeleza maelekezo yaliyowasilishwa.").
+   - In field texts (tukio, utekelezaji, hatua), return ONLY clean institutional Kiswahili text—no markdown symbols (*, #, etc.) and no meta commentary.
+`.trim();
+}
+
+interface ReportAssistantResult {
+  needsClarification: boolean;
+  clarificationQuestion: string;
+  tukio: string;
+  utekelezaji: string;
+  hatuaStatus: string;
+  hatua: string;
+}
+
+async function generateOfficialReportFields(params: {
+  description: string;
+  clarificationAnswer?: string;
+  officeName: string;
+  officeShortName: string;
+  leaderName: string;
+  leaderTitle: string;
+  displayDate: string;
+}): Promise<ReportAssistantResult> {
+  const systemInstruction = buildReportAssistantSystemInstruction(params);
+  const promptParts = [
+    `Maelezo ya shughuli yaliyoandikwa na kiongozi:\n${params.description.trim().slice(0, 3000)}`,
+  ];
+  if (params.clarificationAnswer && params.clarificationAnswer.trim()) {
+    promptParts.push(
+      `Ufafanuzi wa ziada uliotolewa na kiongozi:\n${params.clarificationAnswer.trim().slice(0, 1200)}`,
+    );
+  }
+
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: promptParts.join('\n\n'),
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              needsClarification: {
+                type: Type.BOOLEAN,
+                description:
+                  'True ONLY if critical facts or administrative position (HATUA) cannot be determined without guessing.',
+              },
+              clarificationQuestion: {
+                type: Type.STRING,
+                description:
+                  'Short, polite clarification question in formal Kiswahili when needsClarification is true; empty string otherwise.',
+              },
+              tukio: {
+                type: Type.STRING,
+                description:
+                  'Official formal Kiswahili heading for TUKIO (concise, accurate, no markdown).',
+              },
+              utekelezaji: {
+                type: Type.STRING,
+                description:
+                  'Coherent formal Kiswahili administrative explanation for UTEKELEZAJI (no invented facts, no markdown).',
+              },
+              hatuaStatus: {
+                type: Type.STRING,
+                description:
+                  'One of the 19 approved statuses in uppercase, or empty string if needsClarification is true.',
+              },
+              hatua: {
+                type: Type.STRING,
+                description:
+                  'Final formatted HATUA field containing the selected administrative status and brief administrative position if helpful.',
+              },
+            },
+            required: [
+              'needsClarification',
+              'clarificationQuestion',
+              'tukio',
+              'utekelezaji',
+              'hatuaStatus',
+              'hatua',
+            ],
+          },
+        },
+      });
+
+      const rawJson = (response.text || '').trim();
+      const parsed = JSON.parse(rawJson) as Partial<ReportAssistantResult>;
+      const sanitize = (s: unknown) =>
+        String(s || '')
+          .replace(/[*#`_~]/g, '')
+          .trim();
+
+      const statusUpper = sanitize(parsed.hatuaStatus).toUpperCase();
+      const normalizedStatus = APPROVED_HATUA_STATUSES.includes(
+        statusUpper as (typeof APPROVED_HATUA_STATUSES)[number],
+      )
+        ? statusUpper
+        : statusUpper || 'KWA TAARIFA';
+
+      return {
+        needsClarification: Boolean(parsed.needsClarification),
+        clarificationQuestion: sanitize(parsed.clarificationQuestion),
+        tukio: sanitize(parsed.tukio),
+        utekelezaji: sanitize(parsed.utekelezaji),
+        hatuaStatus: normalizedStatus,
+        hatua: sanitize(parsed.hatua),
+      };
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        msg.includes('429') ||
+        msg.includes('RESOURCE_EXHAUSTED') ||
+        msg.includes('503') ||
+        msg.includes('UNAVAILABLE');
+      if (!isTransient || attempt === 2) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+    }
+  }
+
+  throw lastErr instanceof Error ? lastErr : new Error('Imeshindwa kuandaa rasimu ya ripoti.');
+}
+
 function hasConfiguredGeminiKey(): boolean {
   const key = (process.env.GEMINI_API_KEY || '').trim();
   return Boolean(key && key !== 'MY_GEMINI_API_KEY');
@@ -703,6 +920,73 @@ async function startServer(): Promise<void> {
       res.json({ segments });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Imeshindwa kuchakata swali la sauti.';
+      const status =
+        msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
+          ? 429
+          : msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY')
+            ? 403
+            : 502;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  // UDOSO CNMS AI Monthly Performance Reporting Assistant endpoint
+  app.post('/api/reports/ai-assist', async (req, res) => {
+    if (!hasConfiguredGeminiKey()) {
+      res.status(503).json({
+        error: 'Seva ya AI bado haijaunganishwa na ufunguo wa Gemini.',
+        code: 'KEY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const description =
+      typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const clarificationAnswer =
+      typeof req.body?.clarificationAnswer === 'string'
+        ? req.body.clarificationAnswer.trim()
+        : '';
+    const officeName =
+      typeof req.body?.officeName === 'string'
+        ? req.body.officeName.trim().slice(0, 160)
+        : 'UDOSO-CNMS';
+    const officeShortName =
+      typeof req.body?.officeShortName === 'string'
+        ? req.body.officeShortName.trim().slice(0, 80)
+        : 'CNMS';
+    const leaderName =
+      typeof req.body?.leaderName === 'string'
+        ? req.body.leaderName.trim().slice(0, 120)
+        : 'Kiongozi';
+    const leaderTitle =
+      typeof req.body?.leaderTitle === 'string'
+        ? req.body.leaderTitle.trim().slice(0, 140)
+        : 'Kiongozi wa UDOSO-CNMS';
+    const displayDate =
+      typeof req.body?.displayDate === 'string'
+        ? req.body.displayDate.trim().slice(0, 40)
+        : '';
+
+    if (!description || description.length < 4) {
+      res.status(400).json({
+        error: 'Tafadhali andika maelezo mafupi ya shughuli iliyofanyika ili AI iandae ripoti.',
+      });
+      return;
+    }
+
+    try {
+      const result = await generateOfficialReportFields({
+        description,
+        clarificationAnswer,
+        officeName,
+        officeShortName,
+        leaderName,
+        leaderTitle,
+        displayDate,
+      });
+      res.json(result);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Hitilafu ya kuandaa ripoti kwa AI.';
       const status =
         msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
           ? 429

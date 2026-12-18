@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Award,
+  BarChart3,
   CalendarDays,
   ClipboardList,
   FileSpreadsheet,
@@ -45,6 +46,11 @@ const CongratsPosterStudio = lazy(() =>
 const AdminVaultView = lazy(() =>
   import('./components/AdminVaultView').then((m) => ({ default: m.AdminVaultView })),
 );
+const ResearchSurveyView = lazy(() =>
+  import('./components/ResearchSurveyView').then((m) => ({
+    default: m.ResearchSurveyView,
+  })),
+);
 const MeetingsView = lazy(() =>
   import('./components/MeetingsView').then((m) => ({ default: m.MeetingsView })),
 );
@@ -55,6 +61,9 @@ const PublicLivePresentationPage = lazy(() =>
   import('./components/PublicLivePresentationPage').then((m) => ({
     default: m.PublicLivePresentationPage,
   })),
+);
+const PublicSurveyPage = lazy(() =>
+  import('./components/PublicSurveyPage').then((m) => ({ default: m.PublicSurveyPage })),
 );
 const ProfileModal = lazy(() =>
   import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
@@ -118,6 +127,7 @@ const MainShell: React.FC = () => {
       void import('./components/MeetingsView');
       void import('./components/OfficialAnnouncementStudio');
       if (isAdmin) {
+        void import('./components/ResearchSurveyView');
         void import('./components/AdminVaultView');
       }
     }, 800);
@@ -184,11 +194,18 @@ const MainShell: React.FC = () => {
   ];
 
   if (isAdmin) {
-    navItems.push({
-      id: 'admin',
-      label: 'Admin & Nembo Kuu',
-      icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
-    });
+    navItems.push(
+      {
+        id: 'research',
+        label: 'Utafiti & KoboToolbox',
+        icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+      },
+      {
+        id: 'admin',
+        label: 'Admin & Nembo Kuu',
+        icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+      },
+    );
   }
 
   const handleSelectNav = (tab: NavTab) => {
@@ -531,6 +548,7 @@ const MainShell: React.FC = () => {
             )}
             {activeTab === 'reports' && <MonthlyReportsView />}
             {activeTab === 'congrats' && <CongratsPosterStudio />}
+            {activeTab === 'research' && isAdmin && <ResearchSurveyView />}
             {activeTab === 'admin' && <AdminVaultView />}
           </Suspense>
         </main>
@@ -558,13 +576,15 @@ const MainShell: React.FC = () => {
   );
 };
 
-function detectPublicQrRoute(): { type: 'meeting' | 'live'; id: string } | null {
+function detectPublicQrRoute(): { type: 'meeting' | 'live' | 'survey'; id: string } | null {
   try {
     const params = new URLSearchParams(window.location.search);
     const liveId = params.get('live')?.trim();
     if (liveId) return { type: 'live', id: liveId };
     const meetingId = params.get('meeting')?.trim();
     if (meetingId) return { type: 'meeting', id: meetingId };
+    const surveyId = params.get('survey')?.trim();
+    if (surveyId) return { type: 'survey', id: surveyId };
 
     // Fallback: parse query params embedded in hash (e.g. #/?meeting=...)
     const hash = window.location.hash || '';
@@ -575,6 +595,8 @@ function detectPublicQrRoute(): { type: 'meeting' | 'live'; id: string } | null 
       if (hLive) return { type: 'live', id: hLive };
       const hMeeting = hashParams.get('meeting')?.trim();
       if (hMeeting) return { type: 'meeting', id: hMeeting };
+      const hSurvey = hashParams.get('survey')?.trim();
+      if (hSurvey) return { type: 'survey', id: hSurvey };
     }
   } catch {
     // ignore malformed URL
@@ -584,7 +606,7 @@ function detectPublicQrRoute(): { type: 'meeting' | 'live'; id: string } | null 
 
 export default function App() {
   const [publicRoute, setPublicRoute] = useState<{
-    type: 'meeting' | 'live';
+    type: 'meeting' | 'live' | 'survey';
     id: string;
   } | null>(() => detectPublicQrRoute());
 
@@ -593,7 +615,12 @@ export default function App() {
       const url = new URL(window.location.href);
       url.searchParams.delete('meeting');
       url.searchParams.delete('live');
-      if (url.hash.includes('meeting=') || url.hash.includes('live=')) {
+      url.searchParams.delete('survey');
+      if (
+        url.hash.includes('meeting=') ||
+        url.hash.includes('live=') ||
+        url.hash.includes('survey=')
+      ) {
         url.hash = '';
       }
       window.history.replaceState({}, '', url.toString());
@@ -622,6 +649,19 @@ export default function App() {
         <Suspense fallback={<TabLoadingFallback />}>
           <PublicLivePresentationPage
             meetingId={publicRoute.id}
+            onOpenPortalLogin={handleOpenPortalLogin}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
+  if (publicRoute?.type === 'survey') {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<TabLoadingFallback />}>
+          <PublicSurveyPage
+            surveyId={publicRoute.id}
             onOpenPortalLogin={handleOpenPortalLogin}
           />
         </Suspense>

@@ -615,3 +615,48 @@ export interface CongratsPoster {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export interface PublicSurveyDoc {
+  id: string;
+  title: string;
+  subtitle: string;
+  introduction: string;
+  academicYear: string;
+  inServiceWhatsAppUrl: string;
+  isOpen: boolean;
+  udomLogoDataUrl?: string;
+  udosoLogoDataUrl?: string;
+  headerBarColors?: string[];
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export interface SurveyResponseDoc {
+  id: string;
+  surveyId: string;
+  fullName: string;
+  gender: 'mwanamke' | 'mwanaume';
+  regNo: string;
+  studyYear: 'mwaka_1' | 'mwaka_2' | 'mwaka_3';
+  programCode: string;
+  programLabel: string;
+  residenceType: 'in_campus' | 'out_of_campus';
+  campusBlock: string;
+  offCampusLocation: string;
+  registrationCompleted: boolean;
+  registrationIncompleteReason: string;
+  isEmployed: boolean;
+  employmentSector: 'serikalini' | 'private' | '';
+  hasDisability: boolean;
+  disabilityDetails: string;
+  hasUrgentChallenge: boolean;
+  urgentChallengeDetails: string;
+  isHeslbBeneficiary: boolean;
+  hasTalentOrIdea: boolean;
+  talentOrIdeaDetails: string;
+  whatsappPhone: string;
+  inServiceGroupJoined: boolean;
+  submittedAtIso: string;
+  createdAt?: unknown;
+}
+
