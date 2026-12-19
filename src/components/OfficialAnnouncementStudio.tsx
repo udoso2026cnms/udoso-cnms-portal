@@ -11,12 +11,14 @@ import {
   Download,
   Eraser,
   FileArchive,
+  FileDown,
   FileText,
   Highlighter,
   Indent,
   Italic,
   List,
   ListOrdered,
+  Lock,
   Minus,
   Outdent,
   Palette,
@@ -52,12 +54,16 @@ import {
 } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  BOOTSTRAP_ADMIN_EMAIL,
   DEFAULT_HEADER_BAR_COLORS,
   HEADER_BAR_PRESETS,
   OFFICE_ANNOUNCEMENT_THEMES,
   OFFICIAL_HEADER_BAR_SEGMENTS,
 } from '../data/cnmsConstants';
+import { RECOMMENDATION_LETTER_ID } from '../data/initialRecommendationLetter';
 import { computeAllowedEmails } from '../lib/accessHelpers';
+import { exportOfficialDocToDocx } from '../lib/announcementDocxExport';
+import { seedRecommendationLetterForAdmin } from '../lib/announcementSeeder';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   captureElementToCompressedJpeg,
@@ -167,7 +173,13 @@ function readOfficeStampPrefs(officeId: string): OfficeStampPrefs {
 const RenderSegments: React.FC<{ segments?: RichTextSegment[] }> = ({ segments = [] }) => (
   <>
     {segments.map((seg, idx) => {
-      let node: React.ReactNode = seg.text;
+      const parts = (seg.text || '').split('\n');
+      let node: React.ReactNode = parts.map((part, pIdx) => (
+        <React.Fragment key={pIdx}>
+          {pIdx > 0 && <br />}
+          {part}
+        </React.Fragment>
+      ));
       if (seg.sub) node = <sub>{node}</sub>;
       if (seg.sup) node = <sup>{node}</sup>;
       if (seg.strike) node = <s>{node}</s>;
@@ -309,6 +321,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
   const [drawingLeaderId, setDrawingLeaderId] = useState<string | null>(null);
   const [savedDocs, setSavedDocs] = useState<OfficialAnnouncementDoc[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
+  const [adminOnlyPrivate, setAdminOnlyPrivate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -458,6 +471,14 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     );
     return () => unsub();
   }, [firebaseUser, userAccount?.active, userAccount?.emailLower, isAdmin, effectiveOfficeId]);
+
+  useEffect(() => {
+    if (!isAdmin || !firebaseUser || !userAccount?.emailLower) return;
+    void seedRecommendationLetterForAdmin({
+      adminUid: firebaseUser.uid,
+      adminEmail: userAccount.emailLower,
+    });
+  }, [isAdmin, firebaseUser, userAccount?.emailLower]);
 
   const activeTheme =
     officeThemes.find((t) => t.id === selectedThemeId) || officeThemes[0];
@@ -626,9 +647,9 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     setSignatoryIds((prev) =>
       prev.includes(leaderId)
         ? prev.filter((id) => id !== leaderId)
-        : prev.length < 2
+        : prev.length < 3
           ? [...prev, leaderId]
-          : [prev[1], leaderId],
+          : [prev[1], prev[2], leaderId],
     );
   };
 
@@ -639,16 +660,25 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
 
   const handleSaveAnnouncement = async (alsoShareToDirectives = false) => {
     if (!firebaseUser || !userAccount || !currentOffice) return;
+    if (alsoShareToDirectives && adminOnlyPrivate) {
+      setFeedback(
+        'Barua hii imewekwa kama SIRI ya Katibu Mkuu Mtendaji pekee. Ondoa tiki ya "Hifadhi Siri" kwanza kama unataka kuituma kwa viongozi wote.',
+      );
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     const id = activeDocId || `ann_${Date.now()}`;
-    const allowedEmails = computeAllowedEmails({
-      scope: 'office',
-      targetOfficeId: effectiveOfficeId,
-      targetLeaderId: '',
-      creatorEmail: userAccount.emailLower,
-      emailBindings,
-    });
+    const allowedEmails =
+      adminOnlyPrivate && isAdmin
+        ? [BOOTSTRAP_ADMIN_EMAIL]
+        : computeAllowedEmails({
+            scope: 'office',
+            targetOfficeId: effectiveOfficeId,
+            targetLeaderId: '',
+            creatorEmail: userAccount.emailLower,
+            emailBindings,
+          });
 
     const payload = {
       id,
@@ -883,6 +913,12 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
 
   const loadSavedDoc = (item: OfficialAnnouncementDoc) => {
     setActiveDocId(item.id);
+    const isPrivateAdminDoc =
+      item.id === RECOMMENDATION_LETTER_ID ||
+      (Array.isArray(item.allowedEmails) &&
+        item.allowedEmails.length === 1 &&
+        item.allowedEmails[0] === BOOTSTRAP_ADMIN_EMAIL);
+    setAdminOnlyPrivate(isPrivateAdminDoc);
     setSelectedThemeId(item.themeId);
     setDateText(item.dateText);
     setTitle(item.title);
@@ -1025,11 +1061,62 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
         pdf.addImage(jpegUrl, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
         pageCount += 1;
       }
-      pdf.save(`UDOSO_CNMS_Tangazo_${Date.now()}.pdf`);
+      pdf.save(`UDOSO_CNMS_${title.trim().replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36) || 'Tangazo'}.pdf`);
       setFeedback(`PDF iliyobanwa (compressed) yenye kurasa ${pageCount} imepakuliwa.`);
     } catch (err) {
       setFeedback(
         err instanceof Error ? err.message : 'Imeshindwa kutengeneza faili la PDF.',
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleDownloadDocx = async () => {
+    setDownloading(true);
+    setFeedback(null);
+    try {
+      const orderedSignatories = signatoryIds
+        .map((id) => officeLeaders.find((l) => l.id === id))
+        .filter((l): l is NonNullable<typeof l> => Boolean(l));
+
+      const safeTitle =
+        title
+          .trim()
+          .replace(/[^a-zA-Z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 36) || 'UDOSO_Barua';
+
+      await exportOfficialDocToDocx(
+        {
+          docData: {
+            officeName: currentOffice?.name || 'OFISI YA GAVANA CNMS',
+            dateText: dateText.trim() || '19/12/2026',
+            title: title.trim() || 'TAARIFA KWA UMMA',
+            blocks,
+            bodyFontFamily,
+            bodyLineHeight,
+            headerBarColors:
+              barColors.length === 5 ? barColors : [...DEFAULT_HEADER_BAR_COLORS],
+            headerBarHeightPx: barHeightPx,
+            headerBarWidthPct: barWidthPct,
+            includeStamp,
+            includeQr,
+            signatureSizePx,
+            stampSizePx,
+          },
+          branding,
+          signatoryLeaders: orderedSignatories,
+          leaderSignatures,
+          officeStampDataUrl: officeAsset?.stampDataUrl,
+          footerQrDataUrl: resolvedFooterQr,
+        },
+        `UDOSO_CNMS_${safeTitle}`,
+      );
+      setFeedback('Faili la Microsoft Word (.docx) limepakuliwa kikamilifu!');
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : 'Imeshindwa kutengeneza faili la Word (.docx).',
       );
     } finally {
       setDownloading(false);
@@ -1093,13 +1180,49 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             type="button"
             disabled={downloading}
             onClick={() => void handleDownloadPdf()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5 text-rose-700" />
             PDF
+          </button>
+          <button
+            type="button"
+            disabled={downloading}
+            onClick={() => void handleDownloadDocx()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-950 bg-blue-50 border border-blue-300 rounded-lg hover:bg-blue-100 whitespace-nowrap"
+          >
+            <FileDown className="w-3.5 h-3.5 text-blue-800" />
+            Word (.docx)
           </button>
         </div>
       </div>
+
+      {isAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 text-xs text-amber-950">
+          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={adminOnlyPrivate}
+              onChange={(e) => setAdminOnlyPrivate(e.target.checked)}
+            />
+            <Lock className="w-3.5 h-3.5 text-amber-800" />
+            Hifadhi Siri (Katibu Mkuu Mtendaji Pekee — viongozi wengine hawataona)
+          </label>
+          {savedDocs.some((d) => d.id === RECOMMENDATION_LETTER_ID) &&
+            activeDocId !== RECOMMENDATION_LETTER_ID && (
+              <button
+                type="button"
+                onClick={() => {
+                  const found = savedDocs.find((d) => d.id === RECOMMENDATION_LETTER_ID);
+                  if (found) loadSavedDoc(found);
+                }}
+                className="px-3 py-1 text-[11px] font-bold text-white bg-[#0B1F3A] hover:bg-slate-900 rounded-lg whitespace-nowrap"
+              >
+                Fungua Barua ya Mapendekezo (Michezo &amp; Habari)
+              </button>
+            )}
+        </div>
+      )}
 
       {feedback && (
         <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2.5">
@@ -2259,19 +2382,35 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                 Matangazo Yaliyohifadhiwa ({savedDocs.length})
               </p>
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                {savedDocs.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => loadSavedDoc(item)}
-                    className="w-full text-left px-3 py-2 text-xs border border-slate-200 rounded-lg hover:bg-slate-50 flex items-center justify-between gap-2"
-                  >
-                    <span className="font-medium text-slate-800 truncate">{item.title}</span>
-                    <span className="font-mono-tabular text-[11px] text-slate-500 shrink-0">
-                      {item.dateText}
-                    </span>
-                  </button>
-                ))}
+                {savedDocs.map((item) => {
+                  const isPrivateItem =
+                    item.id === RECOMMENDATION_LETTER_ID ||
+                    (Array.isArray(item.allowedEmails) &&
+                      item.allowedEmails.length === 1 &&
+                      item.allowedEmails[0] === BOOTSTRAP_ADMIN_EMAIL);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => loadSavedDoc(item)}
+                      className={`w-full text-left px-3 py-2 text-xs border rounded-lg hover:bg-slate-50 flex items-center justify-between gap-2 ${
+                        activeDocId === item.id
+                          ? 'border-blue-800 bg-blue-50/60'
+                          : 'border-slate-200'
+                      }`}
+                    >
+                      <span className="font-medium text-slate-800 truncate flex items-center gap-1.5">
+                        {isPrivateItem && (
+                          <Lock className="w-3 h-3 text-amber-700 shrink-0" />
+                        )}
+                        <span className="truncate">{item.title}</span>
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-500 shrink-0">
+                        {item.dateText}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -2282,7 +2421,10 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
           {pages.map((pageBlocks, pageIdx) => {
             const isFirstPage = pageIdx === 0;
             const isLastPage = pageIdx === pages.length - 1;
-            const signatories = officeLeaders.filter((l) => signatoryIds.includes(l.id));
+            const isFormalLetter = title.trim().toUpperCase().startsWith('YAH:');
+            const signatories = signatoryIds
+              .map((id) => officeLeaders.find((l) => l.id === id))
+              .filter((l): l is NonNullable<typeof l> => Boolean(l));
 
             return (
               <ResponsiveCanvasWrapper
@@ -2354,15 +2496,15 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                       <>
                         <div
                           className="text-right mb-3"
-                          style={{ fontSize: '12pt', color: '#000000', fontFamily: bodyFontFamily }}
+                          style={{ fontSize: isFormalLetter ? '11pt' : '12pt', color: '#000000', fontFamily: bodyFontFamily }}
                         >
-                          {dateText}
+                          {isFormalLetter ? <strong>Tarehe: {dateText}</strong> : dateText}
                         </div>
 
                         <div
-                          className="text-center font-bold uppercase mb-5"
+                          className={`text-center font-bold uppercase mb-5 ${isFormalLetter ? 'underline underline-offset-4' : ''}`}
                           style={{
-                            fontSize: '13pt',
+                            fontSize: isFormalLetter ? '12pt' : '13pt',
                             color: '#1E3A8A',
                             fontFamily: bodyFontFamily,
                           }}
@@ -2517,15 +2659,116 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                       })}
                     </div>
 
-                    {/* Authentic Signatory Block: Jina -> Sahihi + Muhuri Mkubwa (bila kufunika majina/maneno) -> Cheo -> UDOSO CNMS */}
+                    {/* Authentic Signatory Block: Jina -> Sahihi + Muhuri Mkubwa (supports 1, 2, or 3 signatories cleanly) */}
                     {isLastPage &&
                       (signatories.length > 0 ||
                         (includeStamp && Boolean(officeAsset?.stampDataUrl))) && (
-                      <div className="mt-7" style={{ fontSize: '12pt' }}>
-                        {signatories.length > 0 && (
+                      <div className="mt-6" style={{ fontSize: '11.5pt' }}>
+                        {signatories.length > 0 && !isFormalLetter && (
                           <p className="font-bold mb-3">Imetolewa na;</p>
                         )}
 
+                        {signatories.length >= 3 ? (
+                          <div className="space-y-4 pt-1">
+                            {/* Row 1: 1. Gavana & 2. Naibu Gavana */}
+                            <div className="grid grid-cols-2 gap-6">
+                              {signatories.slice(0, 2).map((sigLeader, idx) => {
+                                const sigImg = leaderSignatures[sigLeader.id]?.signatureDataUrl;
+                                return (
+                                  <div key={sigLeader.id} className="text-center">
+                                    <p className="font-bold leading-snug text-black mb-1">
+                                      {idx + 1}. {sigLeader.fullName.toUpperCase()}
+                                    </p>
+                                    <div
+                                      className="flex flex-col items-center justify-end mx-auto"
+                                      style={{ minHeight: Math.max(48, signatureSizePx + 10) }}
+                                    >
+                                      {sigImg && (
+                                        <img
+                                          src={sigImg}
+                                          alt={`Sahihi ya ${sigLeader.fullName}`}
+                                          referrerPolicy="no-referrer"
+                                          className="object-contain mix-blend-multiply pointer-events-none select-none"
+                                          style={{
+                                            height: `${signatureSizePx}px`,
+                                            width: 'auto',
+                                            maxWidth: '185px',
+                                            transform: `rotate(${signatureRotation}deg)`,
+                                            marginBottom: '-2px',
+                                          }}
+                                        />
+                                      )}
+                                      <div className="w-48 mx-auto border-b border-black/75" />
+                                    </div>
+                                    <p className="font-bold leading-snug text-black mt-1 text-[10.5pt]">
+                                      {sigLeader.title.toUpperCase()}
+                                    </p>
+                                    <p className="font-bold leading-snug text-black text-[10pt]">
+                                      UDOSO CNMS {branding.academicYear}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {/* Row 2: 3. Katibu Mkuu Mtendaji + Official Stamp beside */}
+                            <div className="flex items-center justify-center gap-8 pt-1">
+                              {signatories.slice(2, 3).map((sigLeader) => {
+                                const sigImg = leaderSignatures[sigLeader.id]?.signatureDataUrl;
+                                return (
+                                  <div key={sigLeader.id} className="text-center min-w-[250px]">
+                                    <p className="font-bold leading-snug text-black mb-1">
+                                      3. {sigLeader.fullName.toUpperCase()}
+                                    </p>
+                                    <div
+                                      className="flex flex-col items-center justify-end mx-auto"
+                                      style={{ minHeight: Math.max(48, signatureSizePx + 10) }}
+                                    >
+                                      {sigImg && (
+                                        <img
+                                          src={sigImg}
+                                          alt={`Sahihi ya ${sigLeader.fullName}`}
+                                          referrerPolicy="no-referrer"
+                                          className="object-contain mix-blend-multiply pointer-events-none select-none"
+                                          style={{
+                                            height: `${signatureSizePx}px`,
+                                            width: 'auto',
+                                            maxWidth: '185px',
+                                            transform: `rotate(${signatureRotation}deg)`,
+                                            marginBottom: '-2px',
+                                          }}
+                                        />
+                                      )}
+                                      <div className="w-48 mx-auto border-b border-black/75" />
+                                    </div>
+                                    <p className="font-bold leading-snug text-black mt-1 text-[10.5pt]">
+                                      {sigLeader.title.toUpperCase()}
+                                    </p>
+                                    <p className="font-bold leading-snug text-black text-[10pt]">
+                                      UDOSO CNMS {branding.academicYear}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                              {includeStamp && officeAsset?.stampDataUrl && (
+                                <div
+                                  className="pointer-events-none select-none shrink-0 z-20"
+                                  style={{
+                                    width: Math.min(160, stampSizePx),
+                                    transform: `translate(${stampOffsetX}px, ${stampOffsetY}px) rotate(${stampRotation}deg)`,
+                                  }}
+                                >
+                                  <img
+                                    src={officeAsset.stampDataUrl}
+                                    alt="Muhuri wa Ofisi"
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-auto block object-contain mix-blend-multiply opacity-[0.92]"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
                         <div className="relative flex items-center justify-center gap-8 pt-1">
                           {signatories.map((sigLeader, sigIdx) => {
                             const sigImg = leaderSignatures[sigLeader.id]?.signatureDataUrl;
@@ -2747,6 +2990,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                               </div>
                             )}
                         </div>
+                        )}
                       </div>
                     )}
                   </div>
