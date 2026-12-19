@@ -873,6 +873,57 @@
         "submittedAtIso",
         "createdAt"
       ]
+    },
+    "ReportDownloadRequest": {
+      "title": "ReportDownloadRequest",
+      "description": "One-time early report download request submitted by a secretariat leader and approved/rejected by Katibu Mkuu Mtendaji.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "monthLabelSw": { "type": "string", "maxLength": 40 },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByEmail": { "type": "string", "maxLength": 160 },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "consumed", "rejected"] },
+        "requestCount": { "type": "integer" },
+        "requestedAtIso": { "type": "string", "maxLength": 40 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "approvedAtIso": { "type": "string", "maxLength": 40 },
+        "consumedAtIso": { "type": "string", "maxLength": 40 },
+        "consumedFormat": { "type": "string", "enum": ["", "pdf", "docx"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "monthKey",
+        "monthLabelSw",
+        "officeId",
+        "officeName",
+        "requestedByUid",
+        "requestedByEmail",
+        "requestedByName",
+        "reason",
+        "status",
+        "requestCount",
+        "requestedAtIso",
+        "approvedByUid",
+        "approvedByName",
+        "approvedAtIso",
+        "consumedAtIso",
+        "consumedFormat",
+        "adminNote",
+        "allowedEmails",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1007,6 +1058,10 @@
     "/surveys/{surveyId}/responses/{responseId}": {
       "schema": { "$ref": "#/entities/SurveyResponseDoc" },
       "description": "Student submissions for a CNMS online survey (Admin read/delete only)."
+    },
+    "/reportDownloadRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ReportDownloadRequest" },
+      "description": "One-time early report download requests and Admin approvals per office and month."
     }
   }
 }

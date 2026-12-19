@@ -40,9 +40,11 @@ import {
   seedHistoricalReports2026,
 } from '../lib/historicalSeeder';
 import {
+  EXTRACTED_ASSETS_VERSION,
   ensureExtractedSignStampsSynced,
   ensureOwnExtractedAssetIfMissing,
 } from '../lib/signatureStampSeeder';
+import { seedRecommendationLetterForAdmin } from '../lib/announcementSeeder';
 import type {
   AccessRequest,
   BrandingConfig,
@@ -304,7 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     adminEmail: string,
     forceRun = false,
   ): Promise<void> => {
-    const sessionKey = `udoso_seed_verified_v2_${adminUid}`;
+    const sessionKey = `udoso_seed_verified_${EXTRACTED_ASSETS_VERSION}_${adminUid}`;
     if (!forceRun) {
       try {
         if (sessionStorage.getItem(sessionKey) === '1') {
@@ -428,6 +430,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ensureGavanaQrAsset(adminUid),
           ensureExtractedSignStampsSynced(adminUid),
           seedHistoricalReports2026({ adminUid, adminEmail }),
+          seedRecommendationLetterForAdmin({ adminUid, adminEmail }),
         ]);
 
         // Ensure scoped officeAccess/{officeId} exists for all 8 offices

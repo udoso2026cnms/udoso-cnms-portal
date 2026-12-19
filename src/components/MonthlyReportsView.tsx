@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Save,
   Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -67,6 +68,7 @@ import type {
   MergedReportSection,
   MonthlyReport,
   OfficeId,
+  ReportDownloadRequest,
   ReportMonthSettings,
   ReportRow,
   ReportSignatoryInfo,
@@ -177,6 +179,14 @@ export const MonthlyReportsView: React.FC = () => {
   const [pasteReplaceModalOfficeId, setPasteReplaceModalOfficeId] = useState<OfficeId | null>(null);
   const [pasteTableText, setPasteTableText] = useState<string>('');
 
+  // Early one-time report download request & Admin approval workflow
+  const [downloadRequests, setDownloadRequests] = useState<ReportDownloadRequest[]>([]);
+  const [showDownloadRequestForm, setShowDownloadRequestForm] = useState<boolean>(false);
+  const [downloadRequestReason, setDownloadRequestReason] = useState<string>('');
+  const [submittingDownloadRequest, setSubmittingDownloadRequest] = useState<boolean>(false);
+  const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
+  const [consumingDownload, setConsumingDownload] = useState<boolean>(false);
+
   const currentOffice = useMemo(
     () => offices.find((o) => o.id === effectiveOfficeId) || offices[0],
     [offices, effectiveOfficeId],
@@ -237,6 +247,35 @@ export const MonthlyReportsView: React.FC = () => {
         setMonthlyReports(list);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'monthlyReports'),
+    );
+    return () => unsub();
+  }, [firebaseUser, userAccount?.active, userAccount?.emailLower, isAdmin, monthKey, effectiveOfficeId]);
+
+  // Subscribe to one-time early report download requests for selected month
+  useEffect(() => {
+    if (!firebaseUser || !userAccount?.active) return;
+    const colRef = collection(db, 'reportDownloadRequests');
+    const q = isAdmin
+      ? query(colRef, where('monthKey', '==', monthKey))
+      : query(
+          colRef,
+          where('allowedEmails', 'array-contains', userAccount.emailLower),
+        );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as ReportDownloadRequest)
+          .filter(
+            (r) =>
+              r.monthKey === monthKey &&
+              (isAdmin || r.officeId === effectiveOfficeId),
+          )
+          .sort((a, b) => (b.requestedAtIso || '').localeCompare(a.requestedAtIso || ''));
+        setDownloadRequests(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'reportDownloadRequests'),
     );
     return () => unsub();
   }, [firebaseUser, userAccount?.active, userAccount?.emailLower, isAdmin, monthKey, effectiveOfficeId]);
@@ -423,6 +462,30 @@ export const MonthlyReportsView: React.FC = () => {
       currentOfficeSubmission?.status === 'merged' ||
       isRecordDeadlineExpired ||
       isForceClosed);
+
+  const currentDownloadRequest = useMemo(
+    () =>
+      downloadRequests.find(
+        (r) => r.officeId === effectiveOfficeId && r.monthKey === monthKey,
+      ) || null,
+    [downloadRequests, effectiveOfficeId, monthKey],
+  );
+
+  const pendingDownloadRequestsCount = useMemo(
+    () => downloadRequests.filter((r) => r.status === 'pending').length,
+    [downloadRequests],
+  );
+
+  // Official download window opens on/after the cutoff date set by Katibu Mkuu Mtendaji
+  const isOfficialDownloadWindowOpen = useMemo(() => {
+    const todayIso = getTodayIso();
+    return todayIso >= effectiveRecordCutoffDateKey || isRecordDeadlineExpired;
+  }, [effectiveRecordCutoffDateKey, isRecordDeadlineExpired]);
+
+  const hasApprovedOneTimeDownload = currentDownloadRequest?.status === 'approved';
+
+  const canDownloadOfficeReport =
+    isAdmin || isOfficialDownloadWindowOpen || hasApprovedOneTimeDownload;
 
   const portalUrl = useMemo(
     () => resolvePublicPortalBaseUrl(branding.publicPortalUrl),
@@ -1162,9 +1225,136 @@ export const MonthlyReportsView: React.FC = () => {
     return parsed;
   }, [pasteTableText]);
 
-  const handleDownloadOfficeReport = async (format: 'pdf' | 'docx') => {
-    if (!currentOffice) return;
+  const handleRequestEarlyDownload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser || !userAccount || !currentOffice) return;
+    setSubmittingDownloadRequest(true);
     setErrorMsg(null);
+    setFeedback(null);
+
+    const requestId = `${monthKey}__${effectiveOfficeId}`;
+    const allowedEmails = computeOfficeAllowedEmails(
+      effectiveOfficeId,
+      userAccount.emailLower,
+      emailBindings,
+    );
+    const cleanReason = downloadRequestReason.trim().slice(0, 500);
+    const nowIso = new Date().toISOString();
+
+    try {
+      if (currentDownloadRequest) {
+        await updateDoc(doc(db, 'reportDownloadRequests', requestId), {
+          requestedByUid: firebaseUser.uid,
+          requestedByEmail: userAccount.emailLower,
+          requestedByName: userAccount.fullName,
+          reason: cleanReason,
+          status: 'pending',
+          requestCount: (currentDownloadRequest.requestCount || 0) + 1,
+          requestedAtIso: nowIso,
+          approvedByUid: '',
+          approvedByName: '',
+          approvedAtIso: '',
+          consumedAtIso: '',
+          consumedFormat: '',
+          adminNote: '',
+          allowedEmails,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'reportDownloadRequests', requestId), {
+          id: requestId,
+          monthKey,
+          monthLabelSw,
+          officeId: effectiveOfficeId,
+          officeName: currentOffice.name,
+          requestedByUid: firebaseUser.uid,
+          requestedByEmail: userAccount.emailLower,
+          requestedByName: userAccount.fullName,
+          reason: cleanReason,
+          status: 'pending',
+          requestCount: 1,
+          requestedAtIso: nowIso,
+          approvedByUid: '',
+          approvedByName: '',
+          approvedAtIso: '',
+          consumedAtIso: '',
+          consumedFormat: '',
+          adminNote: '',
+          allowedEmails,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setShowDownloadRequestForm(false);
+      setDownloadRequestReason('');
+      setFeedback(
+        'Ombi lako la kudownload ripoti kabla ya muda limetumwa kwa Katibu Mkuu Mtendaji. Utapata ruhusa ya kudownload mara moja pindi atakapolikubali.',
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Imeshindwa kutuma ombi la kudownload. Jaribu tena.',
+      );
+      console.error(`reportDownloadRequests/${requestId} write error:`, err);
+    } finally {
+      setSubmittingDownloadRequest(false);
+    }
+  };
+
+  const handleAdminDecisionDownloadRequest = async (
+    reqItem: ReportDownloadRequest,
+    decision: 'approved' | 'rejected',
+  ) => {
+    if (!isAdmin || !firebaseUser || !userAccount) return;
+    setProcessingRequestId(reqItem.id);
+    setErrorMsg(null);
+    setFeedback(null);
+    const nowIso = new Date().toISOString();
+
+    try {
+      await updateDoc(doc(db, 'reportDownloadRequests', reqItem.id), {
+        status: decision,
+        approvedByUid: decision === 'approved' ? firebaseUser.uid : '',
+        approvedByName: decision === 'approved' ? userAccount.fullName : '',
+        approvedAtIso: decision === 'approved' ? nowIso : '',
+        consumedAtIso: '',
+        consumedFormat: '',
+        adminNote:
+          decision === 'approved'
+            ? 'Ruhusa ya kudownload mara moja imetolewa.'
+            : 'Ombi halijakubaliwa kwa sasa. Tafadhali subiri muda rasmi au wasiliana na Katibu Mkuu Mtendaji.',
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(
+        decision === 'approved'
+          ? `Umeruhusu ${reqItem.officeName} kudownload ripoti ya ${monthLabelSw} MARA MOJA.`
+          : `Umekataa ombi la kudownload kutoka ${reqItem.officeName}.`,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Imeshindwa kusasisha uamuzi wa ombi.',
+      );
+      console.error(`reportDownloadRequests/${reqItem.id} update error:`, err);
+    } finally {
+      setProcessingRequestId(null);
+    }
+  };
+
+  const handleDownloadOfficeReport = async (format: 'pdf' | 'docx') => {
+    if (!currentOffice || consumingDownload) return;
+    setErrorMsg(null);
+
+    if (!canDownloadOfficeReport) {
+      setErrorMsg(
+        'Kudownload ripoti kabla ya siku ya mwisho kunahitaji ruhusa ya Katibu Mkuu Mtendaji. Bonyeza "Naomba Kudownload Kabla ya Muda".',
+      );
+      return;
+    }
+
+    const requiresConsume =
+      !isAdmin && !isOfficialDownloadWindowOpen && currentDownloadRequest?.status === 'approved';
+
     const payload = {
       officeHeaderLine: currentOffice.name,
       heading: officeHeading,
@@ -1184,13 +1374,29 @@ export const MonthlyReportsView: React.FC = () => {
     };
 
     try {
+      setConsumingDownload(true);
+      if (requiresConsume && currentDownloadRequest) {
+        await updateDoc(doc(db, 'reportDownloadRequests', currentDownloadRequest.id), {
+          status: 'consumed',
+          consumedAtIso: new Date().toISOString(),
+          consumedFormat: format,
+          updatedAt: serverTimestamp(),
+        });
+      }
       if (format === 'docx') {
         await exportReportToDocx(payload);
       } else {
         exportReportToPdf(payload);
       }
+      if (requiresConsume) {
+        setFeedback(
+          `Ripoti imepakuliwa (${format.toUpperCase()}). Ruhusa yako ya kudownload mara moja imetumika; kuipakua tena kabla ya ${formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}, omba ruhusa nyingine.`,
+        );
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Imeshindwa kupakua faili la ripoti.');
+    } finally {
+      setConsumingDownload(false);
     }
   };
 
@@ -1297,13 +1503,18 @@ export const MonthlyReportsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('merge')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
                   activeTab === 'merge'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                3. Merge Ripoti Zote ({submittedReportsList.length}/8)
+                <span>3. Merge Ripoti Zote ({submittedReportsList.length}/8)</span>
+                {pendingDownloadRequestsCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-amber-500 text-white">
+                    {pendingDownloadRequestsCount}
+                  </span>
+                )}
               </button>
             )}
           </div>
@@ -2295,22 +2506,67 @@ export const MonthlyReportsView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={activeReportRows.length === 0}
+                disabled={
+                  activeReportRows.length === 0 ||
+                  !canDownloadOfficeReport ||
+                  consumingDownload
+                }
                 onClick={() => void handleDownloadOfficeReport('pdf')}
+                title={
+                  !canDownloadOfficeReport
+                    ? 'Inahitaji ruhusa ya Katibu Mkuu Mtendaji kabla ya siku ya mwisho'
+                    : undefined
+                }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40"
               >
-                <Download className="w-3.5 h-3.5" />
-                Pakua PDF
+                {!canDownloadOfficeReport ? (
+                  <Lock className="w-3.5 h-3.5 text-amber-700" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {consumingDownload ? 'Inapakua...' : 'Pakua PDF'}
               </button>
               <button
                 type="button"
-                disabled={activeReportRows.length === 0}
+                disabled={
+                  activeReportRows.length === 0 ||
+                  !canDownloadOfficeReport ||
+                  consumingDownload
+                }
                 onClick={() => void handleDownloadOfficeReport('docx')}
+                title={
+                  !canDownloadOfficeReport
+                    ? 'Inahitaji ruhusa ya Katibu Mkuu Mtendaji kabla ya siku ya mwisho'
+                    : undefined
+                }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40"
               >
-                <FileText className="w-3.5 h-3.5" />
-                Pakua Word (.docx)
+                {!canDownloadOfficeReport ? (
+                  <Lock className="w-3.5 h-3.5 text-amber-700" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5" />
+                )}
+                {consumingDownload ? 'Inapakua...' : 'Pakua Word (.docx)'}
               </button>
+              {!isAdmin && !isOfficialDownloadWindowOpen && !hasApprovedOneTimeDownload && (
+                <button
+                  type="button"
+                  disabled={
+                    activeReportRows.length === 0 ||
+                    currentDownloadRequest?.status === 'pending'
+                  }
+                  onClick={() => setShowDownloadRequestForm((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {currentDownloadRequest?.status === 'pending'
+                    ? 'Ombi Linasubiri Idhini...'
+                    : currentDownloadRequest?.status === 'consumed' ||
+                        currentDownloadRequest?.status === 'rejected'
+                      ? 'Omba Tena Kudownload'
+                      : 'Naomba Kudownload Kabla ya Muda'}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={
@@ -2342,6 +2598,120 @@ export const MonthlyReportsView: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Early Download Permission Status Banner & Request Form (for leaders before deadline day) */}
+          {!isAdmin && !isOfficialDownloadWindowOpen && (
+            <div className="space-y-3">
+              {currentDownloadRequest?.status === 'approved' && (
+                <div className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-950">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">
+                      Umeruhusiwa na Katibu Mkuu Mtendaji kudownload ripoti hii MARA MOJA pekee!
+                    </p>
+                    <p className="text-emerald-900 mt-0.5">
+                      Bonyeza <strong>Pakua PDF</strong> au <strong>Pakua Word (.docx)</strong> hapo juu. Baada ya kupakua mara moja, ruhusa hii itajifunga kiotomatiki hadi uombe tena au ifike siku ya mwisho ({formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}).
+                    </p>
+                  </div>
+                </div>
+              )}
+              {currentDownloadRequest?.status === 'pending' && (
+                <div className="flex items-start gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-950">
+                  <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">
+                      Ombi lako la kudownload kabla ya muda linasubiri idhini ya Katibu Mkuu Mtendaji.
+                    </p>
+                    {currentDownloadRequest.reason && (
+                      <p className="text-amber-900 mt-0.5">
+                        Sababu: &ldquo;{currentDownloadRequest.reason}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+              {currentDownloadRequest?.status === 'consumed' && (
+                <div className="flex items-start gap-2.5 bg-slate-100 border border-slate-300 rounded-xl px-4 py-3 text-xs text-slate-800">
+                  <Lock className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">
+                      Ruhusa yako ya kudownload mara moja imeshatumika ({currentDownloadRequest.consumedFormat.toUpperCase()}).
+                    </p>
+                    <p className="text-slate-600 mt-0.5">
+                      Ili kudownload tena kabla ya siku ya mwisho ({formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}), bonyeza <strong>Omba Tena Kudownload</strong> au subiri siku ya mwisho iliyowekwa na Katibu Mkuu Mtendaji.
+                    </p>
+                  </div>
+                </div>
+              )}
+              {currentDownloadRequest?.status === 'rejected' && (
+                <div className="flex items-start gap-2.5 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-xs text-rose-950">
+                  <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Ombi lako la awali la kudownload halikukubaliwa.</p>
+                    {currentDownloadRequest.adminNote && (
+                      <p className="text-rose-900 mt-0.5">{currentDownloadRequest.adminNote}</p>
+                    )}
+                  </div>
+                </div>
+              )}
+              {!currentDownloadRequest && !showDownloadRequestForm && (
+                <div className="flex items-start gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-700">
+                  <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                  <p>
+                    Kudownload ripoti (PDF au Word) kunafunguka kiotomatiki siku ya mwisho iliyowekwa na Katibu Mkuu Mtendaji (<strong>{formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}</strong>). Ikiwa unaihitaji kabla ya muda huo, bonyeza <strong>&ldquo;Naomba Kudownload Kabla ya Muda&rdquo;</strong> ili upewe ruhusa ya mara moja.
+                  </p>
+                </div>
+              )}
+              {showDownloadRequestForm && (
+                <form
+                  onSubmit={(e) => void handleRequestEarlyDownload(e)}
+                  className="bg-amber-50/70 border border-amber-300 rounded-xl p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-amber-700" />
+                      Ombi la Kudownload Ripoti Kabla ya Muda ({monthLabelSw})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowDownloadRequestForm(false)}
+                      className="text-amber-800 hover:text-amber-950"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-amber-900">
+                    Eleza kwa ufupi kwa nini unahitaji kupakua ripoti hii kabla ya {formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}. Katibu Mkuu Mtendaji akiruhusu, utaweza kudownload <strong>mara moja pekee</strong>.
+                  </p>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={downloadRequestReason}
+                    onChange={(e) => setDownloadRequestReason(e.target.value)}
+                    placeholder="Mfano: Inahitajika kwa ajili ya kikao cha sekretarieti ya ndani kabla ya mwisho wa mwezi..."
+                    className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowDownloadRequestForm(false)}
+                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                    >
+                      Ghairi
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingDownloadRequest}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {submittingDownloadRequest ? 'Inatuma Ombi...' : 'Tuma Ombi kwa Katibu Mkuu'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Official Report Sheet Preview (Matches User's Exact Format) */}
           <div className="bg-white border border-slate-300 rounded-xl p-4 sm:p-8 md:p-12 max-w-5xl mx-auto font-official-doc text-black">
@@ -2592,6 +2962,134 @@ export const MonthlyReportsView: React.FC = () => {
               targetGroups={leadersGroupTarget}
               onAfterAction={(msg) => setFeedback(msg)}
             />
+          </div>
+
+          {/* Admin Approval Panel: One-Time Early Report Download Requests */}
+          <div className="bg-white border border-amber-200 rounded-xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-600" />
+                  Maombi ya Kudownload Ripoti Kabla ya Muda ({monthLabelSw})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Ruhusu sekretarieti husika kupakua ripoti <strong>mara moja pekee</strong> kabla ya siku ya mwisho. Baada ya kupakua, ruhusa hujifunga yenyewe.
+                </p>
+              </div>
+              {pendingDownloadRequestsCount > 0 ? (
+                <span className="px-2.5 py-1 text-xs font-bold rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                  {pendingDownloadRequestsCount} Yanasubiri Idhini
+                </span>
+              ) : (
+                <span className="px-2.5 py-1 text-[11px] font-medium rounded-full bg-slate-100 text-slate-600">
+                  Hakuna Maombi Mapya
+                </span>
+              )}
+            </div>
+
+            {downloadRequests.length === 0 ? (
+              <div className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-lg px-4 py-3">
+                Hakuna sekretarieti iliyoomba kudownload ripoti kabla ya muda kwa mwezi huu ({monthLabelSw}). Pindi kiongozi atakapobonyeza &ldquo;Naomba Kudownload Kabla ya Muda&rdquo;, ombi lake litatokea hapa mara moja.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+                {downloadRequests.map((reqItem) => {
+                  const isBusy = processingRequestId === reqItem.id;
+                  return (
+                    <div
+                      key={reqItem.id}
+                      className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        reqItem.status === 'pending' ? 'bg-amber-50/50' : 'bg-white'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900">
+                            {reqItem.officeName}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
+                              reqItem.status === 'pending'
+                                ? 'bg-amber-100 text-amber-900'
+                                : reqItem.status === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-900'
+                                  : reqItem.status === 'consumed'
+                                    ? 'bg-slate-200 text-slate-700'
+                                    : 'bg-rose-100 text-rose-900'
+                            }`}
+                          >
+                            {reqItem.status === 'pending'
+                              ? 'Inasubiri Idhini'
+                              : reqItem.status === 'approved'
+                                ? 'Imeruhusiwa (Mara 1)'
+                                : reqItem.status === 'consumed'
+                                  ? `Imepakuliwa (${reqItem.consumedFormat.toUpperCase() || 'OK'})`
+                                  : 'Imekataliwa'}
+                          </span>
+                          {reqItem.requestCount > 1 && (
+                            <span className="text-[10px] font-medium text-slate-500">
+                              Ombi #{reqItem.requestCount}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          Mwombaji: <strong className="text-slate-800">{reqItem.requestedByName}</strong>
+                          {reqItem.requestedAtIso && (
+                            <> · {formatSwahiliDateTimeLabel(reqItem.requestedAtIso)}</>
+                          )}
+                        </p>
+                        {reqItem.reason && (
+                          <p className="text-[11px] text-slate-700 italic">
+                            &ldquo;{reqItem.reason}&rdquo;
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {reqItem.status === 'pending' ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleAdminDecisionDownloadRequest(reqItem, 'approved')
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {isBusy ? 'Inahifadhi...' : 'Ruhusu Mara Moja'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleAdminDecisionDownloadRequest(reqItem, 'rejected')
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg disabled:opacity-50"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              Kataa
+                            </button>
+                          </>
+                        ) : reqItem.status === 'approved' ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleAdminDecisionDownloadRequest(reqItem, 'rejected')
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-50"
+                          >
+                            <Lock className="w-3 h-3" />
+                            Ondoa Ruhusa
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Admin Uniform Monthly Cutoff & Submission Schedule Configuration */}

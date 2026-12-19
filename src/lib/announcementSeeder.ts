@@ -4,10 +4,16 @@ import {
   INITIAL_RECOMMENDATION_LETTER,
   RECOMMENDATION_LETTER_ID,
 } from '../data/initialRecommendationLetter';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { db } from './firebase';
 import { serializeBlocksForFirestore } from './richDocUtils';
 
-let inFlightPromise: Promise<boolean> | null = null;
+export interface SeedRecommendationResult {
+  ok: boolean;
+  seeded: boolean;
+  error?: string;
+}
+
+let inFlightPromise: Promise<SeedRecommendationResult> | null = null;
 
 /**
  * Idempotently seeds the official Governor's Office recommendation letter
@@ -18,12 +24,12 @@ export async function seedRecommendationLetterForAdmin(params: {
   adminUid: string;
   adminEmail: string;
   forceOverwrite?: boolean;
-}): Promise<boolean> {
+}): Promise<SeedRecommendationResult> {
   if (inFlightPromise && !params.forceOverwrite) {
     return inFlightPromise;
   }
 
-  const run = async (): Promise<boolean> => {
+  const run = async (): Promise<SeedRecommendationResult> => {
     const cleanEmail = (params.adminEmail || BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase();
     const ref = doc(db, 'officialAnnouncements', RECOMMENDATION_LETTER_ID);
     const gavanaDefaultThemeId =
@@ -33,31 +39,37 @@ export async function seedRecommendationLetterForAdmin(params: {
     try {
       const snap = await getDoc(ref).catch(() => null);
       if (snap?.exists() && !params.forceOverwrite) {
-        return false;
+        const serializedExisting = JSON.stringify(snap.data() || {});
+        if (serializedExisting.includes('BATHROMEO W. KANYUNGU')) {
+          return { ok: true, seeded: false };
+        }
       }
 
       const payload = {
         ...INITIAL_RECOMMENDATION_LETTER,
         themeId: gavanaDefaultThemeId,
         blocks: serializeBlocksForFirestore(INITIAL_RECOMMENDATION_LETTER.blocks),
-        createdByUid: params.adminUid,
-        createdByEmail: cleanEmail,
-        createdByName: 'Michael Fabian Jibulika',
+        createdByUid: snap?.exists()
+          ? String(snap.data()?.createdByUid || params.adminUid)
+          : params.adminUid,
+        createdByEmail: snap?.exists()
+          ? String(snap.data()?.createdByEmail || cleanEmail)
+          : cleanEmail,
+        createdByName: snap?.exists()
+          ? String(snap.data()?.createdByName || 'Michael Fabian Jibulika')
+          : 'Michael Fabian Jibulika',
         // Strictly confidential to Katibu Mkuu Mtendaji (Admin) account only!
         allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
-        createdAt: serverTimestamp(),
+        createdAt: snap?.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       await setDoc(ref, payload);
-      return true;
+      return { ok: true, seeded: true };
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.WRITE,
-        `officialAnnouncements/${RECOMMENDATION_LETTER_ID}`,
-      );
-      return false;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Failed to seed recommendation letter:', msg);
+      return { ok: false, seeded: false, error: msg };
     }
   };
 
@@ -73,3 +85,4 @@ export async function seedRecommendationLetterForAdmin(params: {
 
   return promise;
 }
+

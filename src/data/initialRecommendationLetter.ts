@@ -2,6 +2,7 @@ import { DEFAULT_HEADER_BAR_COLORS } from './cnmsConstants';
 import type { OfficialAnnouncementDoc, RichDocBlock, RichTextSegment } from '../types/udoso';
 
 export const RECOMMENDATION_LETTER_ID = 'ann_rec_michezo_2026';
+export const RECOMMENDATION_LETTER_VERSION = '2026_12_19_v2';
 
 const p = (
   segments: RichTextSegment[],
@@ -52,18 +53,88 @@ const rawBlocks: RichDocBlock[] = [
       text: 'Katibu wa Sekretarieti ya Michezo, Habari na Mawasiliano',
       bold: true,
     },
-    { text: '.' },
+    {
+      text: ', kwa kumuondoa kiongozi anayeshikilia nafasi hiyo kwa sasa (',
+    },
+    {
+      text: 'BATHROMEO W. KANYUNGU',
+      bold: true,
+    },
+    {
+      text: ') na kupendekeza kiongozi mpya (',
+    },
+    {
+      text: 'YESAYA JOSEPH KISIJA',
+      bold: true,
+    },
+    {
+      text: ') kujaza nafasi hiyo.',
+    },
   ]),
   p([
     {
-      text: 'Mapendekezo haya yametokana na tathmini ya kina ya mwenendo wa kiutendaji wa kiongozi anayeshikilia nafasi hiyo kwa sasa, ambapo Ofisi ya Gavana imebaini changamoto kadhaa za kiutawala na kiutendaji zinazohitaji hatua za haraka ili kuimarisha uwajibikaji, nidhamu ya uongozi, ushirikiano na ufanisi katika utekelezaji wa majukumu ya Serikali ya Wanafunzi.',
+      text: 'Mapendekezo haya yametokana na tathmini ya kina ya mwenendo wa kiutendaji wa kiongozi aliyekuwepo katika nafasi hiyo, ambapo Ofisi ya Gavana imebaini changamoto kadhaa za kiutawala na kiutendaji zinazohitaji hatua za haraka ili kuimarisha uwajibikaji, nidhamu ya uongozi, ushirikiano na ufanisi katika utekelezaji wa majukumu ya Serikali ya Wanafunzi.',
     },
   ]),
+  {
+    id: '',
+    type: 'heading2',
+    align: 'left',
+    segments: [
+      {
+        text: '1. TAARIFA ZA KIONGOZI ANAYEONDOLEWA (ALIYEKUWEPO)',
+        bold: true,
+        underline: true,
+        color: '#991B1B',
+        fontSizePt: 11.5,
+      },
+    ],
+  },
+  {
+    id: '',
+    type: 'table',
+    tableHasHeader: true,
+    tableRows: [
+      [
+        [{ text: 'Kipengele', bold: true }],
+        [{ text: 'Taarifa Rasmi', bold: true }],
+      ],
+      [
+        [{ text: 'Jina Kamili', bold: true }],
+        [{ text: 'BATHROMEO W. KANYUNGU', bold: true }],
+      ],
+      [
+        [{ text: 'Namba ya Usajili', bold: true }],
+        [{ text: 'T24-03-23624' }],
+      ],
+      [
+        [{ text: 'Programu ya Masomo', bold: true }],
+        [{ text: 'BSc. AAQ' }],
+      ],
+      [
+        [{ text: 'Nafasi Aliyokuwa Akishikilia', bold: true }],
+        [{ text: 'Katibu wa Sekretarieti ya Michezo, Habari na Mawasiliano' }],
+      ],
+    ],
+  },
+  {
+    id: '',
+    type: 'heading2',
+    align: 'left',
+    segments: [
+      {
+        text: '2. SABABU NA CHANGAMOTO ZILIZOBAINIKA',
+        bold: true,
+        underline: true,
+        color: '#1E3A8A',
+        fontSizePt: 11.5,
+      },
+    ],
+  },
   p(
     [
       {
-        text: 'Miongoni mwa changamoto kuu zilizobainika ni kama ifuatavyo:',
-        bold: true,
+        text: 'Miongoni mwa changamoto kuu zilizobainika katika utekelezaji wa majukumu yake ni kama ifuatavyo:',
       },
     ],
     'left',
@@ -131,11 +202,11 @@ const rawBlocks: RichDocBlock[] = [
     align: 'left',
     segments: [
       {
-        text: 'TAARIFA ZA KIONGOZI ANAYEPENDEKEZWA KUJAZA NAFASI HIYO',
+        text: '3. TAARIFA ZA KIONGOZI ANAYEPENDEKEZWA (ANAYEINGIA)',
         bold: true,
         underline: true,
         color: '#1E3A8A',
-        fontSizePt: 12,
+        fontSizePt: 11.5,
       },
     ],
   },

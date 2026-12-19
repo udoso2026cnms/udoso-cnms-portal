@@ -6,7 +6,9 @@ import {
   CalendarDays,
   ClipboardList,
   FileSpreadsheet,
+  FileText,
   Headphones,
+  Lock,
   Megaphone,
   ShieldCheck,
   Users,
@@ -37,6 +39,7 @@ export type NavTab =
 interface OverviewProps {
   onNavigate: (tab: NavTab) => void;
   onOpenVoiceGuide?: (autoStart?: boolean) => void;
+  onOpenRecommendationLetter?: () => void;
 }
 
 function getLeaderInitials(name: string): string {
@@ -49,6 +52,7 @@ function getLeaderInitials(name: string): string {
 export const OverviewDashboard: React.FC<OverviewProps> = ({
   onNavigate,
   onOpenVoiceGuide,
+  onOpenRecommendationLetter,
 }) => {
   const {
     firebaseUser,
@@ -200,6 +204,40 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           Andaa Tangazo Rasmi
         </button>
       </div>
+
+      {/* Admin-Only Confidential Recommendation Letter Card */}
+      {isAdmin && onOpenRecommendationLetter && (
+        <div className="bg-gradient-to-r from-amber-50 via-white to-blue-50/70 border-2 border-amber-300/90 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(180,83,9,0.08)]">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-950">
+                  <Lock className="w-3 h-3" />
+                  Siri · Katibu Mkuu Mtendaji Pekee
+                </span>
+              </div>
+              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
+                Barua ya Mapendekezo — Sekretarieti ya Michezo, Habari na Mawasiliano
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                Mapendekezo ya kumuondoa kiongozi na kumpendekeza Yesaya Joseph Kisija (BSc. Biology, Mwaka II). Tayari kwa kuhariri na kupakua kama PDF au Microsoft Word (.docx).
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenRecommendationLetter}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-[#0B1F3A] hover:bg-blue-950 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
+          >
+            <FileText className="w-4 h-4 text-amber-300" />
+            Fungua Barua (PDF / Word)
+          </button>
+        </div>
+      )}
 
       {/* Personalized Swahili Voice Onboarding Banner — Warm Light Contrast */}
       {onOpenVoiceGuide && userAccount && (

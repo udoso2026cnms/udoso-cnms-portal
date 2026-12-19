@@ -9,10 +9,11 @@ import {
 import type { OfficeId } from '../types/udoso';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
-export const EXTRACTED_ASSETS_VERSION = '2026_12_08_v5';
+export const EXTRACTED_ASSETS_VERSION = '2026_12_19_v6';
 
 export const EXTRACTED_LEADER_SIGNATURE_IDS = [
   'paul_mashini',
+  'judemarry_methodius',
   'michael_jibulika',
   'neema_katoto',
   'japhet_lukas',
@@ -66,7 +67,7 @@ async function fetchPngAsDataUrl(relativePath: string): Promise<string> {
 }
 
 /**
- * Uploads all 10 clean transparent leader signatures & 6 straightened transparent secretariat stamps
+ * Uploads all 11 clean transparent leader signatures & 6 straightened transparent secretariat stamps
  * directly to Firestore once (idempotent via settings/extractedAssetsMeta), preserving existing photos and QR barcodes.
  */
 export async function ensureExtractedSignStampsSynced(

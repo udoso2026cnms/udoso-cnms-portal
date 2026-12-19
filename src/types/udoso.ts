@@ -660,3 +660,28 @@ export interface SurveyResponseDoc {
   createdAt?: unknown;
 }
 
+export type ReportDownloadRequestStatus = 'pending' | 'approved' | 'consumed' | 'rejected';
+
+export interface ReportDownloadRequest {
+  id: string;
+  monthKey: string;
+  monthLabelSw: string;
+  officeId: OfficeId;
+  officeName: string;
+  requestedByUid: string;
+  requestedByEmail: string;
+  requestedByName: string;
+  reason: string;
+  status: ReportDownloadRequestStatus;
+  requestCount: number;
+  requestedAtIso: string;
+  approvedByUid: string;
+  approvedByName: string;
+  approvedAtIso: string;
+  consumedAtIso: string;
+  consumedFormat: '' | 'pdf' | 'docx';
+  adminNote: string;
+  allowedEmails: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

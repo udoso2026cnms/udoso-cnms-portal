@@ -20,6 +20,7 @@ import { NotificationsManager } from './components/NotificationsManager';
 import type { NavTab } from './components/OverviewDashboard';
 import { SwahiliVoiceGuideBot } from './components/SwahiliVoiceGuideBot';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { RECOMMENDATION_LETTER_ID } from './data/initialRecommendationLetter';
 import type { OfficeId } from './types/udoso';
 
 const OverviewDashboard = lazy(() =>
@@ -106,6 +107,7 @@ const MainShell: React.FC = () => {
   const [voiceGuideAutoStartSignal, setVoiceGuideAutoStartSignal] = useState(0);
   const [meetingStudioPrefill, setMeetingStudioPrefill] =
     useState<MeetingStudioPrefill | null>(null);
+  const [autoOpenStudioDocId, setAutoOpenStudioDocId] = useState<string | null>(null);
 
   const handleOpenVoiceGuide = useCallback((autoStart = false) => {
     setVoiceGuideOpen(true);
@@ -116,6 +118,16 @@ const MainShell: React.FC = () => {
 
   const handleConsumePrefill = useCallback(() => {
     setMeetingStudioPrefill(null);
+  }, []);
+
+  const handleOpenRecommendationLetter = useCallback(() => {
+    setPreviewOfficeId('ofisi_ya_gavana');
+    setAutoOpenStudioDocId(RECOMMENDATION_LETTER_ID);
+    setActiveTab('announcement_studio');
+  }, [setPreviewOfficeId]);
+
+  const handleConsumeAutoOpenDoc = useCallback(() => {
+    setAutoOpenStudioDocId(null);
   }, []);
 
   // Preload core lazy view chunks cleanly during browser idle time for instantaneous tab switching
@@ -528,6 +540,7 @@ const MainShell: React.FC = () => {
               <OverviewDashboard
                 onNavigate={handleSelectNav}
                 onOpenVoiceGuide={handleOpenVoiceGuide}
+                onOpenRecommendationLetter={isAdmin ? handleOpenRecommendationLetter : undefined}
               />
             )}
             {activeTab === 'directives' && <DirectivesWhatsAppView />}
@@ -535,6 +548,8 @@ const MainShell: React.FC = () => {
               <OfficialAnnouncementStudio
                 prefillDraft={meetingStudioPrefill}
                 onConsumePrefill={handleConsumePrefill}
+                autoOpenDocId={autoOpenStudioDocId}
+                onConsumeAutoOpenDoc={handleConsumeAutoOpenDoc}
               />
             )}
             {activeTab === 'meetings' && (

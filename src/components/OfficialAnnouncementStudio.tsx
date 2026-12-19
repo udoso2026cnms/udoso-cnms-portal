@@ -60,7 +60,10 @@ import {
   OFFICE_ANNOUNCEMENT_THEMES,
   OFFICIAL_HEADER_BAR_SEGMENTS,
 } from '../data/cnmsConstants';
-import { RECOMMENDATION_LETTER_ID } from '../data/initialRecommendationLetter';
+import {
+  INITIAL_RECOMMENDATION_LETTER,
+  RECOMMENDATION_LETTER_ID,
+} from '../data/initialRecommendationLetter';
 import { computeAllowedEmails } from '../lib/accessHelpers';
 import { exportOfficialDocToDocx } from '../lib/announcementDocxExport';
 import { seedRecommendationLetterForAdmin } from '../lib/announcementSeeder';
@@ -218,11 +221,15 @@ export interface OfficialAnnouncementStudioProps {
     customQrCaption: string;
   } | null;
   onConsumePrefill?: () => void;
+  autoOpenDocId?: string | null;
+  onConsumeAutoOpenDoc?: () => void;
 }
 
 export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProps> = ({
   prefillDraft,
   onConsumePrefill,
+  autoOpenDocId,
+  onConsumeAutoOpenDoc,
 }) => {
   const {
     firebaseUser,
@@ -463,7 +470,11 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
               blocks: deserializeBlocksFromFirestore(raw.blocks),
             };
           })
-          .filter((d) => d.officeId === effectiveOfficeId)
+          .filter(
+            (d) =>
+              d.officeId === effectiveOfficeId ||
+              (isAdmin && d.id === RECOMMENDATION_LETTER_ID),
+          )
           .sort((a, b) => (b.dateText || '').localeCompare(a.dateText || ''));
         setSavedDocs(docs);
       },
@@ -477,13 +488,25 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     void seedRecommendationLetterForAdmin({
       adminUid: firebaseUser.uid,
       adminEmail: userAccount.emailLower,
+    }).then((res) => {
+      if (!res.ok && res.error) {
+        setFeedback(
+          `Tahadhari: Barua ya mapendekezo imefunguliwa kwa muda lakini haijahifadhiwa mtandaoni (${res.error}). Bonyeza "Hifadhi Rasimu" kujaribu tena.`,
+        );
+      }
     });
   }, [isAdmin, firebaseUser, userAccount?.emailLower]);
 
   const activeTheme =
     officeThemes.find((t) => t.id === selectedThemeId) || officeThemes[0];
-  const officeAsset = officeAssets[effectiveOfficeId];
-  const hasDateLineOnStamp = officeStampHasDateLine(effectiveOfficeId);
+  const officeAsset =
+    activeDocId === RECOMMENDATION_LETTER_ID
+      ? officeAssets['ofisi_ya_gavana'] || officeAssets[effectiveOfficeId]
+      : officeAssets[effectiveOfficeId];
+  const hasDateLineOnStamp =
+    activeDocId === RECOMMENDATION_LETTER_ID
+      ? false
+      : officeStampHasDateLine(effectiveOfficeId);
   const handwrittenStampDateUrl = useMemo(() => {
     if (!hasDateLineOnStamp || !stampDateEnabled || !stampDateText.trim()) return '';
     return buildHandwrittenDateSvgDataUrl(stampDateText, stampDateColor);
@@ -680,10 +703,19 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             emailBindings,
           });
 
+    const existingSavedDoc = activeDocId
+      ? savedDocs.find((d) => d.id === activeDocId)
+      : undefined;
+    const isRecLetter = id === RECOMMENDATION_LETTER_ID;
+    const targetOfficeId = isRecLetter ? 'ofisi_ya_gavana' : effectiveOfficeId;
+    const targetOfficeName = isRecLetter
+      ? 'OFISI YA GAVANA CNMS'
+      : currentOffice.name;
+
     const payload = {
       id,
-      officeId: effectiveOfficeId,
-      officeName: currentOffice.name,
+      officeId: targetOfficeId,
+      officeName: targetOfficeName,
       themeId: activeTheme.id,
       dateText: dateText.trim() || '04/12/2026',
       title: title.trim() || 'TAARIFA KWA UMMA',
@@ -707,11 +739,11 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
       stampDateEnabled: hasDateLineOnStamp ? stampDateEnabled : false,
       stampDateText: hasDateLineOnStamp ? stampDateText.trim().slice(0, 32) : '',
       stampDateColor,
-      createdByUid: firebaseUser.uid,
-      createdByEmail: userAccount.emailLower,
-      createdByName: userAccount.fullName,
+      createdByUid: existingSavedDoc?.createdByUid || firebaseUser.uid,
+      createdByEmail: existingSavedDoc?.createdByEmail || userAccount.emailLower,
+      createdByName: existingSavedDoc?.createdByName || userAccount.fullName,
       allowedEmails,
-      createdAt: serverTimestamp(),
+      ...(existingSavedDoc?.createdAt ? {} : { createdAt: serverTimestamp() }),
       updatedAt: serverTimestamp(),
     };
 
@@ -964,6 +996,51 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     }
   };
 
+  const openRecommendationLetter = () => {
+    const existing = savedDocs.find((d) => d.id === RECOMMENDATION_LETTER_ID);
+    const existingHasOutgoing = existing
+      ? JSON.stringify(existing.blocks || []).includes('BATHROMEO W. KANYUNGU')
+      : false;
+    const fallbackThemeId =
+      OFFICE_ANNOUNCEMENT_THEMES.ofisi_ya_gavana?.[0]?.id ||
+      INITIAL_RECOMMENDATION_LETTER.themeId;
+
+    const docToLoad: OfficialAnnouncementDoc =
+      existing && existingHasOutgoing
+        ? existing
+        : {
+            ...INITIAL_RECOMMENDATION_LETTER,
+            themeId: fallbackThemeId,
+            createdByUid: existing?.createdByUid || firebaseUser?.uid || '',
+            createdByEmail:
+              existing?.createdByEmail || userAccount?.emailLower || BOOTSTRAP_ADMIN_EMAIL,
+            createdByName: existing?.createdByName || 'Michael Fabian Jibulika',
+            allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
+          };
+
+    loadSavedDoc(docToLoad);
+    setFeedback(
+      'Barua ya Mapendekezo (Siri ya Katibu Mkuu Mtendaji) imefunguliwa ikiwa na taarifa za kiongozi anayeondolewa na anayeingia! Unaweza kuihariri na kuipakua kama PDF au Word (.docx).',
+    );
+
+    if ((!existing || !existingHasOutgoing) && isAdmin && firebaseUser && userAccount?.emailLower) {
+      void seedRecommendationLetterForAdmin({
+        adminUid: firebaseUser.uid,
+        adminEmail: userAccount.emailLower,
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdmin || autoOpenDocId !== RECOMMENDATION_LETTER_ID) return;
+    const timer = window.setTimeout(() => {
+      openRecommendationLetter();
+      onConsumeAutoOpenDoc?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, autoOpenDocId, onConsumeAutoOpenDoc]);
+
   const captureAllPagePngs = async (): Promise<string[]> => {
     const urls: string[] = [];
     for (let i = 0; i < pages.length; i += 1) {
@@ -1077,7 +1154,11 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     setFeedback(null);
     try {
       const orderedSignatories = signatoryIds
-        .map((id) => officeLeaders.find((l) => l.id === id))
+        .map(
+          (id) =>
+            officeLeaders.find((l) => l.id === id) ||
+            leaders.find((l) => l.id === id),
+        )
         .filter((l): l is NonNullable<typeof l> => Boolean(l));
 
       const safeTitle =
@@ -1208,19 +1289,15 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             <Lock className="w-3.5 h-3.5 text-amber-800" />
             Hifadhi Siri (Katibu Mkuu Mtendaji Pekee — viongozi wengine hawataona)
           </label>
-          {savedDocs.some((d) => d.id === RECOMMENDATION_LETTER_ID) &&
-            activeDocId !== RECOMMENDATION_LETTER_ID && (
-              <button
-                type="button"
-                onClick={() => {
-                  const found = savedDocs.find((d) => d.id === RECOMMENDATION_LETTER_ID);
-                  if (found) loadSavedDoc(found);
-                }}
-                className="px-3 py-1 text-[11px] font-bold text-white bg-[#0B1F3A] hover:bg-slate-900 rounded-lg whitespace-nowrap"
-              >
-                Fungua Barua ya Mapendekezo (Michezo &amp; Habari)
-              </button>
-            )}
+          {activeDocId !== RECOMMENDATION_LETTER_ID && (
+            <button
+              type="button"
+              onClick={openRecommendationLetter}
+              className="px-3.5 py-1.5 text-[11px] font-bold text-white bg-[#0B1F3A] hover:bg-blue-950 rounded-lg whitespace-nowrap shadow-sm"
+            >
+              Fungua Barua ya Mapendekezo (Michezo &amp; Habari)
+            </button>
+          )}
         </div>
       )}
 
@@ -2423,7 +2500,11 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             const isLastPage = pageIdx === pages.length - 1;
             const isFormalLetter = title.trim().toUpperCase().startsWith('YAH:');
             const signatories = signatoryIds
-              .map((id) => officeLeaders.find((l) => l.id === id))
+              .map(
+                (id) =>
+                  officeLeaders.find((l) => l.id === id) ||
+                  leaders.find((l) => l.id === id),
+              )
               .filter((l): l is NonNullable<typeof l> => Boolean(l));
 
             return (

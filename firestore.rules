@@ -593,6 +593,46 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidReportDownloadRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'monthKey', 'monthLabelSw', 'officeId', 'officeName',
+          'requestedByUid', 'requestedByEmail', 'requestedByName', 'reason',
+          'status', 'requestCount', 'requestedAtIso',
+          'approvedByUid', 'approvedByName', 'approvedAtIso',
+          'consumedAtIso', 'consumedFormat', 'adminNote',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'monthKey', 'monthLabelSw', 'officeId', 'officeName',
+          'requestedByUid', 'requestedByEmail', 'requestedByName', 'reason',
+          'status', 'requestCount', 'requestedAtIso',
+          'approvedByUid', 'approvedByName', 'approvedAtIso',
+          'consumedAtIso', 'consumedFormat', 'adminNote',
+          'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == requestId && isValidId(data.id)
+        && data.monthKey is string && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.id == data.monthKey + '__' + data.officeId
+        && data.monthLabelSw is string && data.monthLabelSw.size() >= 4 && data.monthLabelSw.size() <= 40
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.requestedByUid is string && data.requestedByUid.size() >= 1 && data.requestedByUid.size() <= 128
+        && data.requestedByEmail is string && data.requestedByEmail.size() >= 3 && data.requestedByEmail.size() <= 160
+        && data.requestedByName is string && data.requestedByName.size() >= 2 && data.requestedByName.size() <= 120
+        && data.reason is string && data.reason.size() <= 500
+        && data.status in ['pending', 'approved', 'consumed', 'rejected']
+        && data.requestCount is int && data.requestCount >= 1 && data.requestCount <= 100
+        && data.requestedAtIso is string && data.requestedAtIso.size() <= 40
+        && data.approvedByUid is string && data.approvedByUid.size() <= 128
+        && data.approvedByName is string && data.approvedByName.size() <= 120
+        && data.approvedAtIso is string && data.approvedAtIso.size() <= 40
+        && data.consumedAtIso is string && data.consumedAtIso.size() <= 40
+        && data.consumedFormat in ['', 'pdf', 'docx']
+        && data.adminNote is string && data.adminNote.size() <= 300
+        && isBoundedStringList(data.allowedEmails, 20)
+        && data.updatedAt == request.time;
+    }
+
     function isValidCongratsPoster(data, posterId) {
       return data.keys().hasAll([
           'id', 'officeId', 'officeName', 'themeId', 'occasionType',
@@ -1828,6 +1868,76 @@ service cloud.firestore {
         && isValidSurveyResponse(incoming(), surveyId, responseId);
       allow update: if false;
       allow delete: if isValidId(surveyId) && isValidId(responseId) && isAdmin();
+    }
+
+    // One-Time Early Monthly Report Download Requests (Leaders request & consume once; Katibu Mkuu Mtendaji approves/rejects)
+    match /reportDownloadRequests/{requestId} {
+      allow get: if isValidId(requestId) && isDocAccessAllowed(existing());
+      allow list: if isListAccessAllowed(existing());
+      allow create: if isValidId(requestId)
+        && isActiveLeader()
+        && isValidReportDownloadRequest(incoming(), requestId)
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().officeId == getAccount().officeId
+            && incoming().requestedByUid == request.auth.uid
+            && incoming().requestedByEmail == userEmail()
+            && incoming().status == 'pending'
+            && incoming().requestCount == 1
+            && incoming().approvedByUid == ''
+            && incoming().approvedByName == ''
+            && incoming().approvedAtIso == ''
+            && incoming().consumedAtIso == ''
+            && incoming().consumedFormat == ''
+            && incoming().adminNote == ''
+          )
+        );
+      allow update: if isValidId(requestId)
+        && isActiveLeader()
+        && isValidReportDownloadRequest(incoming(), requestId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().monthKey == existing().monthKey
+        && incoming().officeId == existing().officeId
+        && (
+          isAdmin()
+          || (
+            existing().officeId == getAccount().officeId
+            && (
+              (
+                existing().status == 'approved'
+                && incoming().status == 'consumed'
+                && incoming().consumedFormat in ['pdf', 'docx']
+                && incoming().consumedAtIso.size() >= 10
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'consumedAtIso', 'consumedFormat', 'updatedAt'
+                ])
+              )
+              || (
+                existing().status in ['consumed', 'rejected']
+                && incoming().status == 'pending'
+                && incoming().requestCount == existing().requestCount + 1
+                && incoming().requestedByUid == request.auth.uid
+                && incoming().requestedByEmail == userEmail()
+                && incoming().approvedByUid == ''
+                && incoming().approvedByName == ''
+                && incoming().approvedAtIso == ''
+                && incoming().consumedAtIso == ''
+                && incoming().consumedFormat == ''
+                && incoming().adminNote == ''
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'requestedByUid', 'requestedByEmail', 'requestedByName',
+                  'reason', 'status', 'requestCount', 'requestedAtIso',
+                  'approvedByUid', 'approvedByName', 'approvedAtIso',
+                  'consumedAtIso', 'consumedFormat', 'adminNote',
+                  'allowedEmails', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(requestId) && isAdmin();
     }
   }
 }
