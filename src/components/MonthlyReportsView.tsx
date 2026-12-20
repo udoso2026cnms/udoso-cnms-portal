@@ -476,11 +476,16 @@ export const MonthlyReportsView: React.FC = () => {
     [downloadRequests],
   );
 
-  // Official download window opens on/after the cutoff date set by Katibu Mkuu Mtendaji
+  // Official download window opens ONLY at/after the exact deadline date & time set by Katibu Mkuu Mtendaji (never during force close)
   const isOfficialDownloadWindowOpen = useMemo(() => {
-    const todayIso = getTodayIso();
-    return todayIso >= effectiveRecordCutoffDateKey || isRecordDeadlineExpired;
-  }, [effectiveRecordCutoffDateKey, isRecordDeadlineExpired]);
+    if (isForceClosed) return false;
+    const ms = new Date(effectiveRecordDeadlineIso).getTime();
+    return !Number.isNaN(ms) && Date.now() >= ms;
+  }, [isForceClosed, effectiveRecordDeadlineIso]);
+
+  const isPreviewingOtherOffice = isAdmin && effectiveOfficeId !== 'ofisi_ya_gavana';
+  const showEarlyDownloadRequestUi =
+    (!isAdmin || isPreviewingOtherOffice) && !isOfficialDownloadWindowOpen;
 
   const hasApprovedOneTimeDownload = currentDownloadRequest?.status === 'approved';
 
@@ -1551,6 +1556,194 @@ export const MonthlyReportsView: React.FC = () => {
         </div>
       )}
 
+      {/* Always-visible Early Report Download Request Banner on BOTH Tab 1 & Tab 2 for all Katibu & Naibu Katibu accounts */}
+      {activeTab !== 'merge' && showEarlyDownloadRequestUi && (
+        <div className="space-y-2.5">
+          {currentDownloadRequest?.status === 'approved' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-950">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">
+                    Umeruhusiwa na Katibu Mkuu Mtendaji kudownload ripoti hii MARA MOJA pekee!
+                  </p>
+                  <p className="text-emerald-900 mt-0.5">
+                    Nenda kwenye <strong>2. Ripoti ya Mwezi</strong> kisha bonyeza <strong>Pakua PDF</strong> au <strong>Pakua Word (.docx)</strong>. Baada ya kupakua mara moja, ruhusa hii itajifunga kiotomatiki hadi uombe tena au ufike muda wa mwisho ({formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}).
+                  </p>
+                </div>
+              </div>
+              {activeTab === 'daily' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('preview')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Fungua &amp; Pakua Ripoti
+                </button>
+              )}
+            </div>
+          )}
+
+          {currentDownloadRequest?.status === 'pending' && (
+            <div className="flex items-start gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-950">
+              <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  Ombi lako la kudownload kabla ya muda linasubiri idhini ya Katibu Mkuu Mtendaji.
+                </p>
+                {currentDownloadRequest.reason && (
+                  <p className="text-amber-900 mt-0.5">
+                    Sababu: &ldquo;{currentDownloadRequest.reason}&rdquo;
+                  </p>
+                )}
+                {isPreviewingOtherOffice && (
+                  <p className="text-[11px] text-amber-800 mt-1 italic">
+                    (Hakikisho la Admin: unaweza kulikubali au kulikataa kwenye kichupo cha 3. Merge Ripoti Zote.)
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {currentDownloadRequest?.status === 'consumed' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 border border-slate-300 rounded-xl px-4 py-3 text-xs text-slate-800">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Lock className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">
+                    Ruhusa ya kudownload mara moja imeshatumika ({currentDownloadRequest.consumedFormat.toUpperCase() || 'OK'}).
+                  </p>
+                  <p className="text-slate-600 mt-0.5">
+                    Ili kudownload tena kabla ya muda uliowekwa ({formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}), omba ruhusa nyingine au subiri muda wa mwisho.
+                  </p>
+                </div>
+              </div>
+              {!isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowDownloadRequestForm((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg shrink-0"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Omba Tena Kudownload
+                </button>
+              )}
+            </div>
+          )}
+
+          {currentDownloadRequest?.status === 'rejected' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-xs text-rose-950">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Ombi la awali la kudownload halikukubaliwa.</p>
+                  {currentDownloadRequest.adminNote && (
+                    <p className="text-rose-900 mt-0.5">{currentDownloadRequest.adminNote}</p>
+                  )}
+                </div>
+              </div>
+              {!isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowDownloadRequestForm((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg shrink-0"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Omba Tena Kudownload
+                </button>
+              )}
+            </div>
+          )}
+
+          {!currentDownloadRequest && (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-amber-50/70 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-950">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    Kudownload ripoti (PDF / Word) kunafunguka kiotomatiki:{' '}
+                    <span className="font-bold text-amber-900">
+                      {formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}
+                    </span>
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {isPreviewingOtherOffice
+                      ? `Hakikisho la Admin: Kitufe cha kuomba ruhusa ya mara moja kimewashwa kwa Katibu na Naibu Katibu wote wa ${currentOffice?.shortName}.`
+                      : 'Ikiwa unahitaji kudownload ripoti ya sekretarieti yako kabla ya muda huo, omba ruhusa ya mara moja kwa Katibu Mkuu Mtendaji.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isPreviewingOtherOffice) {
+                    setFeedback(
+                      `Hili ni hakikisho la Admin: Katibu na Naibu Katibu wote wa ${currentOffice?.shortName} wanaona kitufe hiki na wakibonyeza ombi linakuja kwenye kichupo cha 3. Merge Ripoti Zote.`,
+                    );
+                    return;
+                  }
+                  setShowDownloadRequestForm((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-200/80 hover:bg-amber-200 border border-amber-400 rounded-lg shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Naomba Kudownload Kabla ya Muda
+              </button>
+            </div>
+          )}
+
+          {showDownloadRequestForm && !isAdmin && (
+            <form
+              onSubmit={(e) => void handleRequestEarlyDownload(e)}
+              className="bg-amber-50/80 border border-amber-300 rounded-xl p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-700" />
+                  Ombi la Kudownload Ripoti Kabla ya Muda ({monthLabelSw})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowDownloadRequestForm(false)}
+                  className="text-amber-800 hover:text-amber-950"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-[11px] text-amber-900">
+                Eleza kwa ufupi kwa nini unahitaji kupakua ripoti ya <strong>{currentOffice?.shortName}</strong> kabla ya {formatSwahiliDateTimeLabel(effectiveRecordDeadlineIso)}. Katibu Mkuu Mtendaji akiruhusu, utaweza kudownload <strong>mara moja pekee</strong>.
+              </p>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={downloadRequestReason}
+                onChange={(e) => setDownloadRequestReason(e.target.value)}
+                placeholder="Mfano: Inahitajika kwa ajili ya kikao cha sekretarieti ya ndani kabla ya mwisho wa mwezi..."
+                className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDownloadRequestForm(false)}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                >
+                  Ghairi
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingDownloadRequest}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {submittingDownloadRequest ? 'Inatuma Ombi...' : 'Tuma Ombi kwa Katibu Mkuu'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
       {!isAdmin && !isLockedForLeader && missingPriorDaysForSelectedDate.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 space-y-2">
           <div className="flex items-start gap-2 text-xs text-amber-950">
@@ -2548,14 +2741,19 @@ export const MonthlyReportsView: React.FC = () => {
                 )}
                 {consumingDownload ? 'Inapakua...' : 'Pakua Word (.docx)'}
               </button>
-              {!isAdmin && !isOfficialDownloadWindowOpen && !hasApprovedOneTimeDownload && (
+              {showEarlyDownloadRequestUi && !hasApprovedOneTimeDownload && (
                 <button
                   type="button"
-                  disabled={
-                    activeReportRows.length === 0 ||
-                    currentDownloadRequest?.status === 'pending'
-                  }
-                  onClick={() => setShowDownloadRequestForm((v) => !v)}
+                  disabled={!isAdmin && currentDownloadRequest?.status === 'pending'}
+                  onClick={() => {
+                    if (isPreviewingOtherOffice) {
+                      setFeedback(
+                        `Hili ni hakikisho la Admin: Katibu na Naibu Katibu wote wa ${currentOffice?.shortName} wanaona kitufe hiki na wakibonyeza ombi linakuja kwenye kichupo cha 3. Merge Ripoti Zote.`,
+                      );
+                      return;
+                    }
+                    setShowDownloadRequestForm((v) => !v);
+                  }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg disabled:opacity-50"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -2599,119 +2797,7 @@ export const MonthlyReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Early Download Permission Status Banner & Request Form (for leaders before deadline day) */}
-          {!isAdmin && !isOfficialDownloadWindowOpen && (
-            <div className="space-y-3">
-              {currentDownloadRequest?.status === 'approved' && (
-                <div className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-950">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">
-                      Umeruhusiwa na Katibu Mkuu Mtendaji kudownload ripoti hii MARA MOJA pekee!
-                    </p>
-                    <p className="text-emerald-900 mt-0.5">
-                      Bonyeza <strong>Pakua PDF</strong> au <strong>Pakua Word (.docx)</strong> hapo juu. Baada ya kupakua mara moja, ruhusa hii itajifunga kiotomatiki hadi uombe tena au ifike siku ya mwisho ({formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}).
-                    </p>
-                  </div>
-                </div>
-              )}
-              {currentDownloadRequest?.status === 'pending' && (
-                <div className="flex items-start gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-950">
-                  <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">
-                      Ombi lako la kudownload kabla ya muda linasubiri idhini ya Katibu Mkuu Mtendaji.
-                    </p>
-                    {currentDownloadRequest.reason && (
-                      <p className="text-amber-900 mt-0.5">
-                        Sababu: &ldquo;{currentDownloadRequest.reason}&rdquo;
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-              {currentDownloadRequest?.status === 'consumed' && (
-                <div className="flex items-start gap-2.5 bg-slate-100 border border-slate-300 rounded-xl px-4 py-3 text-xs text-slate-800">
-                  <Lock className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">
-                      Ruhusa yako ya kudownload mara moja imeshatumika ({currentDownloadRequest.consumedFormat.toUpperCase()}).
-                    </p>
-                    <p className="text-slate-600 mt-0.5">
-                      Ili kudownload tena kabla ya siku ya mwisho ({formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}), bonyeza <strong>Omba Tena Kudownload</strong> au subiri siku ya mwisho iliyowekwa na Katibu Mkuu Mtendaji.
-                    </p>
-                  </div>
-                </div>
-              )}
-              {currentDownloadRequest?.status === 'rejected' && (
-                <div className="flex items-start gap-2.5 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-xs text-rose-950">
-                  <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">Ombi lako la awali la kudownload halikukubaliwa.</p>
-                    {currentDownloadRequest.adminNote && (
-                      <p className="text-rose-900 mt-0.5">{currentDownloadRequest.adminNote}</p>
-                    )}
-                  </div>
-                </div>
-              )}
-              {!currentDownloadRequest && !showDownloadRequestForm && (
-                <div className="flex items-start gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-700">
-                  <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                  <p>
-                    Kudownload ripoti (PDF au Word) kunafunguka kiotomatiki siku ya mwisho iliyowekwa na Katibu Mkuu Mtendaji (<strong>{formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}</strong>). Ikiwa unaihitaji kabla ya muda huo, bonyeza <strong>&ldquo;Naomba Kudownload Kabla ya Muda&rdquo;</strong> ili upewe ruhusa ya mara moja.
-                  </p>
-                </div>
-              )}
-              {showDownloadRequestForm && (
-                <form
-                  onSubmit={(e) => void handleRequestEarlyDownload(e)}
-                  className="bg-amber-50/70 border border-amber-300 rounded-xl p-4 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-amber-700" />
-                      Ombi la Kudownload Ripoti Kabla ya Muda ({monthLabelSw})
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setShowDownloadRequestForm(false)}
-                      className="text-amber-800 hover:text-amber-950"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-amber-900">
-                    Eleza kwa ufupi kwa nini unahitaji kupakua ripoti hii kabla ya {formatDisplayDateFromIso(effectiveRecordCutoffDateKey)}. Katibu Mkuu Mtendaji akiruhusu, utaweza kudownload <strong>mara moja pekee</strong>.
-                  </p>
-                  <textarea
-                    rows={2}
-                    maxLength={500}
-                    value={downloadRequestReason}
-                    onChange={(e) => setDownloadRequestReason(e.target.value)}
-                    placeholder="Mfano: Inahitajika kwa ajili ya kikao cha sekretarieti ya ndani kabla ya mwisho wa mwezi..."
-                    className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowDownloadRequestForm(false)}
-                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-                    >
-                      Ghairi
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submittingDownloadRequest}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-50"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {submittingDownloadRequest ? 'Inatuma Ombi...' : 'Tuma Ombi kwa Katibu Mkuu'}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
+          {/* (Early download status banner & request form are rendered globally above Tab 1 & Tab 2) */}
 
           {/* Official Report Sheet Preview (Matches User's Exact Format) */}
           <div className="bg-white border border-slate-300 rounded-xl p-4 sm:p-8 md:p-12 max-w-5xl mx-auto font-official-doc text-black">
