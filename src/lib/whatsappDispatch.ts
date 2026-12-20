@@ -262,6 +262,97 @@ export function buildLeadersMeetingAlertText(opts: {
   return lines.join('\n');
 }
 
+export function isExcludedFromPublicReminder(leader: LeaderProfile): boolean {
+  return (
+    leader.officeId === 'ofisi_ya_gavana' ||
+    leader.isAdminRole === true ||
+    leader.id === 'michael_jibulika' ||
+    leader.title.toLowerCase().includes('katibu mkuu')
+  );
+}
+
+export function buildGavanaPrivateInboxMessage(opts: {
+  leader: LeaderProfile;
+  missingDates: string[];
+  mode: 'cumulative' | 'single';
+  displayDate?: string;
+  recordDeadlineIso?: string;
+  submissionDeadlineIso?: string;
+  portalUrl: string;
+  monthKey: string;
+}): string {
+  const {
+    leader,
+    missingDates,
+    mode,
+    displayDate,
+    recordDeadlineIso,
+    submissionDeadlineIso,
+    portalUrl,
+    monthKey,
+  } = opts;
+  const defaults = getDefaultUniformMonthSchedule(monthKey);
+  const recordLabel = formatSwahiliDateTimeLabel(
+    recordDeadlineIso || defaults.recordDeadlineIso,
+  );
+  const submitLabel = formatSwahiliDateTimeLabel(
+    submissionDeadlineIso || defaults.deadlineIso,
+  );
+  const dateInfo =
+    mode === 'single'
+      ? `tarehe *${displayDate || ''}*`
+      : `siku *${missingDates.length}* (${formatMissingDatesCompact(missingDates)})`;
+
+  return [
+    `Habari Mheshimiwa *${leader.fullName}* (${leader.title}),`,
+    '',
+    `Ninakukumbusha kwa heshima kuwa Ofisi ya Gavana bado haijakamilisha kujaza kumbukumbu za shughuli kwa ${dateInfo}.`,
+    `• *Mwisho wa Kujaza:* ${recordLabel}`,
+    `• *Mwisho wa Kuwasilisha Ripoti:* ${submitLabel}`,
+    '',
+    `Unaweza kuingia hapa kujaza (au kuchagua *"Hakuna kilichofanyika"* kwa siku zisizo na tukio):`,
+    portalUrl,
+    '',
+    'Ushirikiano wako ni muhimu sana. Asante!',
+  ].join('\n');
+}
+
+export function formatMissingDatesCompact(dateKeys: string[]): string {
+  if (!dateKeys || dateKeys.length === 0) return '';
+  const sorted = [...new Set(dateKeys)].sort();
+  const ranges: string[] = [];
+  let start = sorted[0];
+  let prev = sorted[0];
+
+  const isNextDay = (a: string, b: string): boolean => {
+    const da = new Date(`${a}T00:00:00`);
+    const db = new Date(`${b}T00:00:00`);
+    if (Number.isNaN(da.getTime()) || Number.isNaN(db.getTime())) return false;
+    return Math.round((db.getTime() - da.getTime()) / 86_400_000) === 1;
+  };
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    const cur = sorted[i];
+    if (isNextDay(prev, cur)) {
+      prev = cur;
+    } else {
+      ranges.push(
+        start === prev
+          ? formatShortDayMonth(start)
+          : `${formatShortDayMonth(start)} – ${formatShortDayMonth(prev)}`,
+      );
+      start = cur;
+      prev = cur;
+    }
+  }
+  ranges.push(
+    start === prev
+      ? formatShortDayMonth(start)
+      : `${formatShortDayMonth(start)} – ${formatShortDayMonth(prev)}`,
+  );
+  return ranges.join(', ');
+}
+
 export interface DailyReportComplianceResult {
   dateKey: string;
   displayDate: string;
@@ -288,12 +379,16 @@ export function computeDailyReportCompliance(opts: {
     }
   }
 
-  const orderedOffices = [...offices].sort((a, b) => a.order - b.order);
+  // Public mkeka excludes Ofisi ya Gavana completely (tracks only the 7 secretariats)
+  const orderedOffices = [...offices]
+    .filter((o) => o.id !== 'ofisi_ya_gavana')
+    .sort((a, b) => a.order - b.order);
   const completedOffices = orderedOffices.filter((o) => completedOfficeIds.has(o.id));
   const pendingOffices = orderedOffices.filter((o) => !completedOfficeIds.has(o.id));
 
+  // Exclude Ofisi ya Gavana (Gavana, Naibu Gavana, Katibu Mkuu Mtendaji) from public reminder rosters
   const activeLeaders = leaders
-    .filter((l) => l.active)
+    .filter((l) => l.active && !isExcludedFromPublicReminder(l))
     .sort((a, b) => a.order - b.order);
 
   // Any leader whose office already logged for `dateKey` is automatically EXCLUDED!
@@ -315,31 +410,84 @@ export function computeDailyReportCompliance(opts: {
 
 export function buildDailyReminderWhatsAppMessage(opts: {
   compliance: DailyReportComplianceResult;
+  recordDeadlineIso?: string;
+  submissionDeadlineIso?: string;
   portalUrl: string;
 }): string {
-  const { compliance, portalUrl } = opts;
+  const { compliance, recordDeadlineIso, submissionDeadlineIso, portalUrl } = opts;
+  const monthKey = /^\d{4}-\d{2}/.test(compliance.dateKey)
+    ? compliance.dateKey.slice(0, 7)
+    : undefined;
+  const defaults = getDefaultUniformMonthSchedule(monthKey || '');
+  const effectiveRecordLabel = formatSwahiliDateTimeLabel(
+    recordDeadlineIso || defaults.recordDeadlineIso,
+  );
+  const effectiveSubmitLabel = formatSwahiliDateTimeLabel(
+    submissionDeadlineIso || defaults.deadlineIso,
+  );
 
   if (compliance.pendingLeaders.length === 0) {
-    return `*PONGEZI · RIPOTI ZA KILA SIKU (${compliance.displayDate})*\n\nOfisi zote ${compliance.completedOffices.length}/8 za UDOSO-CNMS zimeshakamilisha kumbukumbu za leo. Asanteni kwa uwajibikaji!`;
+    return [
+      '*CHUO KIKUU CHA DODOMA (UDOM)*',
+      '*SERIKALI YA WANAFUNZI (UDOSO) — CNMS*',
+      '━━━━━━━━━━━━━━━━━━━━',
+      `*PONGEZI · KUMBUKUMBU ZA TAREHE ${compliance.displayDate}*`,
+      '',
+      `Waheshimiwa Viongozi, tunawashukuru na kuwapongeza! Sekretarieti zote *${compliance.completedOffices.length}/${compliance.completedOffices.length + compliance.pendingOffices.length}* zimekamilisha kumbukumbu za tarehe hii.`,
+      '',
+      `• *Mwisho wa Kujaza:* ${effectiveRecordLabel}`,
+      `• *Mwisho wa Kuwasilisha Ripoti:* ${effectiveSubmitLabel}`,
+      '',
+      '*Ushirikiano wenu ni muhimu sana* katika kuhakikisha utendaji bora wa UDOSO-CNMS. Asanteni!',
+      '',
+      '_Ofisi ya Katibu Mkuu Mtendaji · UDOSO-CNMS_',
+    ].join('\n');
   }
 
   const lines: string[] = [
-    `*KIKUMBUSHO CHA RIPOTI YA SIKU (${compliance.displayDate}) · UDOSO-CNMS*`,
+    '*CHUO KIKUU CHA DODOMA (UDOM)*',
+    '*SERIKALI YA WANAFUNZI (UDOSO) — CNMS*',
+    '*OFISI YA KATIBU MKUU MTENDAJI*',
+    '━━━━━━━━━━━━━━━━━━━━',
+    `*KIKUMBUSHO RASMI CHA KUMBUKUMBU (${compliance.displayDate})*`,
     '',
-    `Habari Viongozi, muda wa kurekodi shughuli za leo umefika. Ofisi zilizokamilisha tayari ni *${compliance.completedOffices.length}/8* (majina yao yameondolewa kwenye orodha hii).`,
+    'Waheshimiwa Viongozi,',
+    'Salamu za heshima na uwajibikaji.',
     '',
-    `*Viongozi ambao ofisi zao bado hazijarekodi leo (${compliance.pendingLeaders.length}):*`,
+    `Tunawakumbusha rasmi viongozi ambao ofisi zao bado hazijajaza kumbukumbu ya shughuli kwa tarehe *${compliance.displayDate}*.`,
+    `• *Mwisho wa Kujaza Kumbukumbu:* ${effectiveRecordLabel}`,
+    `• *Mwisho wa Kuwasilisha Ripoti:* ${effectiveSubmitLabel}`,
+    '_(Muda huu unawahusu viongozi wote kwa usawa bila upendeleo.)_',
+    '',
+    `Hali ya Ujazaji: Sekretarieti *${compliance.completedOffices.length}/${compliance.completedOffices.length + compliance.pendingOffices.length}* zimeshakamilisha (majina yao yameondolewa kiotomatiki).`,
+    '',
+    '━━━━━━━━━━━━━━━━━━━━',
+    `*ORODHA (MKEKA) YA VIONGOZI AMBAO HAWAKUJAZA (${compliance.pendingLeaders.length}):*`,
+    '',
   ];
 
   compliance.pendingLeaders.forEach((leader, idx) => {
-    lines.push(`${idx + 1}. *${leader.fullName}* — ${leader.title}`);
+    lines.push(`*${idx + 1}. ${leader.fullName}*`);
+    lines.push(`   • Nafasi: ${leader.title}`);
+    lines.push(`   • Tarehe ambayo haijajazwa: *${compliance.displayDate}*`);
   });
 
   lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━');
+  lines.push('*Maelekezo Muhimu:*');
   lines.push(
-    'Tafadhali ingia kwenye mfumo urekodi tukio la leo (au bonyeza *"Hakuna kilichofanyika"* kama hakukuwa na shughuli) ili ofisi yako iondoke kwenye kikumbusho hiki:',
+    `Tafadhali ingia kwenye mfumo ujaze taarifa ya tarehe *${compliance.displayDate}* (au chagua *"Hakuna kilichofanyika"* kama hakukuwa na shughuli rasmi) kabla ya *${effectiveRecordLabel}*, kisha hakikisha unawasilisha ripoti yako kabla ya *${effectiveSubmitLabel}*.`,
   );
-  lines.push(portalUrl);
+  lines.push('');
+  lines.push(`Fungua Mfumo Hapa:\n${portalUrl}`);
+  lines.push('');
+  lines.push(
+    '*Ushirikiano wenu na uwajibikaji wenu ni muhimu sana* katika kufanikisha uwasilishaji bora na wa wakati wa taarifa za UDOSO-CNMS. Asanteni sana!',
+  );
+  lines.push('');
+  lines.push('_Imetolewa na:_');
+  lines.push('*Ofisi ya Katibu Mkuu Mtendaji*');
+  lines.push('*UDOSO — CNMS, Chuo Kikuu cha Dodoma*');
   return lines.join('\n');
 }
 
@@ -491,7 +639,10 @@ export function computeCumulativeReportCompliance(opts: {
     set.add(log.dateKey);
   }
 
-  const orderedOffices = [...offices].sort((a, b) => a.order - b.order);
+  // Public mkeka excludes Ofisi ya Gavana completely (tracks only the 7 secretariats)
+  const orderedOffices = [...offices]
+    .filter((o) => o.id !== 'ofisi_ya_gavana')
+    .sort((a, b) => a.order - b.order);
   const completedOffices: OfficeUnit[] = [];
   const pendingOffices: CumulativeOfficeMissing[] = [];
   const missingByOffice = new Map<OfficeId, string[]>();
@@ -509,8 +660,9 @@ export function computeCumulativeReportCompliance(opts: {
     }
   }
 
+  // Exclude Ofisi ya Gavana (Gavana, Naibu Gavana, Katibu Mkuu Mtendaji) from public reminder rosters
   const activeLeaders = leaders
-    .filter((l) => l.active)
+    .filter((l) => l.active && !isExcludedFromPublicReminder(l))
     .sort((a, b) => a.order - b.order);
 
   // Leaders whose office logged every required day have 0 missingDates and are automatically EXCLUDED!
@@ -561,7 +713,21 @@ export function buildCumulativeReminderWhatsAppMessage(opts: {
   );
 
   if (compliance.requiredDates.length === 0) {
-    return `*TAARIFA YA KUMBUKUMBU ZA RIPOTI · UDOSO-CNMS*\n\nMuda wa kurekodi shughuli za kila siku unaanza tarehe ${formatDisplayDateFromIso(compliance.startDateKey)}.\n*Mwisho wa Kujaza:* ${effectiveRecordLabel}\n*Mwisho wa Kutuma Ripoti:* ${effectiveSubmitLabel}\n\n${portalUrl}`;
+    return [
+      '*CHUO KIKUU CHA DODOMA (UDOM)*',
+      '*SERIKALI YA WANAFUNZI (UDOSO) — CNMS*',
+      '*OFISI YA KATIBU MKUU MTENDAJI*',
+      '━━━━━━━━━━━━━━━━━━━━',
+      '*TAARIFA RASMI YA KUMBUKUMBU ZA RIPOTI*',
+      '',
+      `Muda wa kurekodi shughuli za kila siku unaanza tarehe *${formatDisplayDateFromIso(compliance.startDateKey)}*.`,
+      `• *Mwisho wa Kujaza Kumbukumbu:* ${effectiveRecordLabel}`,
+      `• *Mwisho wa Kuwasilisha Ripoti:* ${effectiveSubmitLabel}`,
+      '',
+      `Fungua Mfumo Hapa:\n${portalUrl}`,
+      '',
+      '*Ushirikiano wenu ni muhimu sana* katika kuhakikisha taarifa za UDOSO-CNMS zinakamilika kwa wakati. Asanteni!',
+    ].join('\n');
   }
 
   const startLabel = formatDisplayDateFromIso(compliance.startDateKey);
@@ -569,42 +735,68 @@ export function buildCumulativeReminderWhatsAppMessage(opts: {
 
   if (compliance.pendingLeaders.length === 0) {
     return [
+      '*CHUO KIKUU CHA DODOMA (UDOM)*',
+      '*SERIKALI YA WANAFUNZI (UDOSO) — CNMS*',
+      '━━━━━━━━━━━━━━━━━━━━',
       `*PONGEZI · KUMBUKUMBU ZOTE ZIMEKAMILIKA (${startLabel} – ${endLabel})*`,
       '',
-      `Ofisi zote *${compliance.completedOffices.length}/8* za UDOSO-CNMS zimejaza kumbukumbu za siku zote zilizopangwa.`,
-      `*Mwisho wa Kutuma Ripoti kwa Katibu Mkuu Mtendaji:* ${effectiveSubmitLabel}`,
+      `Waheshimiwa Viongozi, tunawapongeza sana! Sekretarieti zote *${compliance.completedOffices.length}/${compliance.completedOffices.length + compliance.pendingOffices.length}* zimekamilisha kujaza kumbukumbu za siku zote zilizopangwa.`,
+      `• *Mwisho wa Kuwasilisha Ripoti:* ${effectiveSubmitLabel}`,
       '',
-      portalUrl,
+      `Fungua Mfumo Hapa:\n${portalUrl}`,
+      '',
+      '*Ushirikiano wenu ni muhimu sana.* Asanteni kwa uwajibikaji wenu!',
+      '',
+      '_Ofisi ya Katibu Mkuu Mtendaji · UDOSO-CNMS_',
     ].join('\n');
   }
 
   const lines: string[] = [
-    '*KIKUMBUSHO CHA KUMBUKUMBU ZA SIKU ZILIZOKOSEKANA · UDOSO-CNMS*',
+    '*CHUO KIKUU CHA DODOMA (UDOM)*',
+    '*SERIKALI YA WANAFUNZI (UDOSO) — CNMS*',
+    '*OFISI YA KATIBU MKUU MTENDAJI*',
+    '━━━━━━━━━━━━━━━━━━━━',
+    '*TAARIFA RASMI NA KIKUMBUSHO CHA KUMBUKUMBU ZA RIPOTI*',
     '',
-    `Kipindi kinachokaguliwa: *${startLabel}* hadi *${endLabel}* (Siku ${compliance.requiredDates.length}).`,
-    `*Mwisho wa Kujaza Kumbukumbu:* ${effectiveRecordLabel}`,
-    `*Mwisho wa Kutuma Ripoti kwa Katibu Mkuu:* ${effectiveSubmitLabel}`,
-    `_(Muda huu unatumika kwa viongozi wote kwa usawa bila upendeleo)_`,
+    'Waheshimiwa Viongozi,',
+    'Salamu za heshima na uwajibikaji.',
     '',
-    `Ofisi zilizokamilisha siku zote hadi sasa: *${compliance.completedOffices.length}/8* (majina yao yameondolewa).`,
+    'Ofisi ya Katibu Mkuu Mtendaji inapenda kuwakumbusha rasmi viongozi ambao ofisi zao bado hazijakamilisha kujaza kumbukumbu za shughuli za kila siku kwa kipindi kilichokaguliwa:',
+    `• *Kipindi:* ${startLabel} hadi ${endLabel} (Siku ${compliance.requiredDates.length})`,
+    `• *Mwisho wa Kujaza Kumbukumbu:* ${effectiveRecordLabel}`,
+    `• *Mwisho wa Kuwasilisha Ripoti:* ${effectiveSubmitLabel}`,
+    '_(Muda huu unawahusu viongozi wote kwa usawa bila upendeleo.)_',
     '',
-    `*Viongozi ambao bado hawajajaza siku zilizopita (${compliance.pendingLeaders.length}):*`,
+    `Hali ya Ujazaji: Sekretarieti *${compliance.completedOffices.length}/${compliance.completedOffices.length + compliance.pendingOffices.length}* zimekamilisha siku zote (majina yao yameondolewa kiotomatiki).`,
+    '',
+    '━━━━━━━━━━━━━━━━━━━━',
+    `*ORODHA (MKEKA) YA VIONGOZI NA SIKU AMBAZO HAZIJAJAZWA (${compliance.pendingLeaders.length}):*`,
+    '',
   ];
 
   compliance.pendingLeaders.forEach((item, idx) => {
-    const shownDates = item.missingDates.slice(0, 6).map(formatShortDayMonth).join(', ');
-    const extraCount = item.missingDates.length - 6;
-    const datesSummary =
-      extraCount > 0 ? `${shownDates} (+siku ${extraCount} zaidi)` : shownDates;
-    lines.push(
-      `${idx + 1}. *${item.leader.fullName}* (${item.office.shortName}) — Hujajaza *siku ${item.missingCount}*: ${datesSummary}`,
-    );
+    const datesSummary = formatMissingDatesCompact(item.missingDates);
+    lines.push(`*${idx + 1}. ${item.leader.fullName}*`);
+    lines.push(`   • Nafasi: ${item.leader.title} (${item.office.shortName})`);
+    lines.push(`   • Siku zilizokosekana *(siku ${item.missingCount})*: ${datesSummary}`);
   });
 
   lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━');
+  lines.push('*Maelekezo Muhimu:*');
   lines.push(
-    'Tafadhali ingia kwenye mfumo ujaze tarehe zote ulizoruka (au chagua *"Hakuna kitu kilichofanyika"* kwa siku zisizo na tukio) kabla ya muda wa mwisho ili jina lako liondolewe moja kwa moja:',
+    `Tafadhali ingia kwenye mfumo ukamilishe kujaza siku zote zilizoorodheshwa hapo juu kabla ya *${effectiveRecordLabel}*. Kwa siku ambayo hakukuwa na shughuli rasmi, chagua *"Hakuna kilichofanyika"*. Mara baada ya kukamilisha, hakikisha unawasilisha ripoti yako rasmi kabla ya *${effectiveSubmitLabel}* ili kuepuka onyo la kuchelewa.`,
   );
-  lines.push(portalUrl);
+  lines.push('');
+  lines.push(`Fungua Mfumo Hapa:\n${portalUrl}`);
+  lines.push('');
+  lines.push(
+    '*Ushirikiano wenu na uwajibikaji wenu wa pamoja ni muhimu sana* katika kuhakikisha taarifa za UDOSO-CNMS zinakamilika kwa ubora, uadilifu na kwa wakati.',
+  );
+  lines.push('');
+  lines.push('Asanteni sana kwa ushirikiano wenu.');
+  lines.push('_Imetolewa na:_');
+  lines.push('*Ofisi ya Katibu Mkuu Mtendaji*');
+  lines.push('*UDOSO — CNMS, Chuo Kikuu cha Dodoma*');
   return lines.join('\n');
 }

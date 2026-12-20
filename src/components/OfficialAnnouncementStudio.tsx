@@ -92,6 +92,7 @@ import {
   serializeBlocksForFirestore,
 } from '../lib/richDocUtils';
 import type {
+  OfficeId,
   OfficialAnnouncementDoc,
   OfficialAnnouncementTheme,
   RichDocBlock,
@@ -213,13 +214,23 @@ const RenderSegments: React.FC<{ segments?: RichTextSegment[] }> = ({ segments =
   </>
 );
 
+export interface StudioPrefillDraft {
+  title: string;
+  htmlBody?: string;
+  blocks?: RichDocBlock[];
+  customQrDataUrl?: string;
+  customQrCaption?: string;
+  dateText?: string;
+  officeId?: OfficeId;
+  signatoryLeaderIds?: string[];
+  includeStamp?: boolean;
+  includeQr?: boolean;
+  adminOnlyPrivate?: boolean;
+  feedbackMessage?: string;
+}
+
 export interface OfficialAnnouncementStudioProps {
-  prefillDraft?: {
-    title: string;
-    htmlBody: string;
-    customQrDataUrl: string;
-    customQrCaption: string;
-  } | null;
+  prefillDraft?: StudioPrefillDraft | null;
   onConsumePrefill?: () => void;
   autoOpenDocId?: string | null;
   onConsumeAutoOpenDoc?: () => void;
@@ -339,6 +350,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const prefillSignatoryRef = useRef<{ officeId: OfficeId; ids: string[] } | null>(null);
 
   useEffect(() => {
     setSelectedThemeId(officeThemes[0].id);
@@ -409,9 +421,21 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
   ]);
 
   useEffect(() => {
-    if (!activeDocId && officeLeaders.length > 0) {
-      setSignatoryIds([officeLeaders[0].id]);
+    if (activeDocId || officeLeaders.length === 0) return;
+    if (
+      prefillSignatoryRef.current &&
+      prefillSignatoryRef.current.officeId === effectiveOfficeId
+    ) {
+      setSignatoryIds(prefillSignatoryRef.current.ids);
+      return;
     }
+    if (
+      prefillSignatoryRef.current &&
+      prefillSignatoryRef.current.officeId !== effectiveOfficeId
+    ) {
+      prefillSignatoryRef.current = null;
+    }
+    setSignatoryIds([officeLeaders[0].id]);
   }, [effectiveOfficeId, officeLeaders, activeDocId]);
 
   useEffect(() => {
@@ -424,18 +448,52 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     if (!prefillDraft) return;
     setActiveDocId(null);
     setTitle(prefillDraft.title);
-    setBlocks(parseRichHtmlToBlocks(prefillDraft.htmlBody));
-    if (editorRef.current) {
-      editorRef.current.innerHTML = prefillDraft.htmlBody;
+
+    if (prefillDraft.dateText) {
+      setDateText(prefillDraft.dateText);
+      setStampDateText(prefillDraft.dateText);
     }
+
+    if (prefillDraft.blocks && prefillDraft.blocks.length > 0) {
+      setBlocks(prefillDraft.blocks);
+      if (editorRef.current) {
+        editorRef.current.innerHTML = blocksToSafeHtml(prefillDraft.blocks);
+      }
+    } else if (prefillDraft.htmlBody) {
+      setBlocks(parseRichHtmlToBlocks(prefillDraft.htmlBody));
+      if (editorRef.current) {
+        editorRef.current.innerHTML = prefillDraft.htmlBody;
+      }
+    }
+
+    if (prefillDraft.signatoryLeaderIds && prefillDraft.signatoryLeaderIds.length > 0) {
+      prefillSignatoryRef.current = {
+        officeId: prefillDraft.officeId || effectiveOfficeId,
+        ids: prefillDraft.signatoryLeaderIds,
+      };
+      setSignatoryIds(prefillDraft.signatoryLeaderIds);
+    } else {
+      prefillSignatoryRef.current = null;
+    }
+
+    if (typeof prefillDraft.includeStamp === 'boolean') {
+      setIncludeStamp(prefillDraft.includeStamp);
+    }
+    if (typeof prefillDraft.adminOnlyPrivate === 'boolean') {
+      setAdminOnlyPrivate(prefillDraft.adminOnlyPrivate);
+    }
+
     setCustomQrDataUrl(prefillDraft.customQrDataUrl || '');
     setCustomQrCaption(prefillDraft.customQrCaption || '');
-    setIncludeQr(true);
+    setIncludeQr(
+      typeof prefillDraft.includeQr === 'boolean' ? prefillDraft.includeQr : true,
+    );
     setFeedback(
-      'Taarifa na QR Code ya Kikao zimeingizwa kwenye Studio! Hariri ukipenda, kisha hifadhi au tuma kwa Viongozi / CRs.',
+      prefillDraft.feedbackMessage ||
+        'Taarifa na QR Code ya Kikao zimeingizwa kwenye Studio! Hariri ukipenda, kisha hifadhi au tuma kwa Viongozi / CRs.',
     );
     onConsumePrefill?.();
-  }, [prefillDraft, onConsumePrefill]);
+  }, [prefillDraft, effectiveOfficeId, onConsumePrefill]);
 
   useEffect(() => {
     let cancelled = false;

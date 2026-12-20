@@ -15,7 +15,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { UdomEmblem } from './components/InstitutionalEmblems';
 import { LoginGate } from './components/LoginGate';
-import type { MeetingStudioPrefill } from './components/MeetingsView';
+import type { StudioPrefillDraft } from './components/OfficialAnnouncementStudio';
 import { NotificationsManager } from './components/NotificationsManager';
 import type { NavTab } from './components/OverviewDashboard';
 import { SwahiliVoiceGuideBot } from './components/SwahiliVoiceGuideBot';
@@ -106,7 +106,7 @@ const MainShell: React.FC = () => {
   const [voiceGuideOpen, setVoiceGuideOpen] = useState(false);
   const [voiceGuideAutoStartSignal, setVoiceGuideAutoStartSignal] = useState(0);
   const [meetingStudioPrefill, setMeetingStudioPrefill] =
-    useState<MeetingStudioPrefill | null>(null);
+    useState<StudioPrefillDraft | null>(null);
   const [autoOpenStudioDocId, setAutoOpenStudioDocId] = useState<string | null>(null);
 
   const handleOpenVoiceGuide = useCallback((autoStart = false) => {
@@ -561,7 +561,17 @@ const MainShell: React.FC = () => {
                 onNavigateDirectives={() => setActiveTab('directives')}
               />
             )}
-            {activeTab === 'reports' && <MonthlyReportsView />}
+            {activeTab === 'reports' && (
+              <MonthlyReportsView
+                onOpenAnnouncementStudio={(prefill) => {
+                  if (prefill.officeId) {
+                    setPreviewOfficeId(prefill.officeId);
+                  }
+                  setMeetingStudioPrefill(prefill);
+                  setActiveTab('announcement_studio');
+                }}
+              />
+            )}
             {activeTab === 'congrats' && <CongratsPosterStudio />}
             {activeTab === 'research' && isAdmin && <ResearchSurveyView />}
             {activeTab === 'admin' && <AdminVaultView />}

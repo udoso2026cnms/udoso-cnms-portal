@@ -50,13 +50,19 @@ import {
   APPROVED_HATUA_OPTIONS,
   generateReportFieldsWithAi,
 } from '../lib/reportAiClient';
+import { exportOfficialDocToDocx } from '../lib/announcementDocxExport';
+import { buildGavanaContactsQrText, generateQrDataUrl } from '../lib/qrContacts';
+import { buildReminderLetterDraftData } from '../lib/reminderLetterBuilder';
 import { exportReportToDocx, exportReportToPdf } from '../lib/reportExporters';
 import {
   buildCumulativeReminderWhatsAppMessage,
   buildDailyReminderWhatsAppMessage,
+  buildGavanaPrivateInboxMessage,
+  buildWhatsAppSendTextUrl,
   computeCumulativeReportCompliance,
   computeDailyReportCompliance,
   extractDateKeyFromIso,
+  formatMissingDatesCompact,
   formatSwahiliDateTimeLabel,
   getDefaultUniformMonthSchedule,
   normalizeGroupUrl,
@@ -77,6 +83,7 @@ import type {
 import { AdminPasswordModal } from './AdminPasswordModal';
 import { UdomEmblem, UdosoEmblem } from './InstitutionalEmblems';
 import { LeadersGroupDispatchPanel } from './LeadersGroupDispatchPanel';
+import type { StudioPrefillDraft } from './OfficialAnnouncementStudio';
 import { OfficialHeaderBar } from './OfficialHeaderBar';
 
 function getCurrentMonthKey(): string {
@@ -107,13 +114,21 @@ function formatLateDurationSw(minutes: number): string {
   return parts.join(', ') || 'dakika 1';
 }
 
-export const MonthlyReportsView: React.FC = () => {
+export interface MonthlyReportsViewProps {
+  onOpenAnnouncementStudio?: (prefill: StudioPrefillDraft) => void;
+}
+
+export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
+  onOpenAnnouncementStudio,
+}) => {
   const {
     firebaseUser,
     userAccount,
     branding,
     offices,
+    officeAssets,
     leaders,
+    leaderSignatures,
     emailBindings,
     effectiveOfficeId,
     setPreviewOfficeId,
@@ -158,6 +173,7 @@ export const MonthlyReportsView: React.FC = () => {
   const [reminderMode, setReminderMode] = useState<'cumulative' | 'single'>('cumulative');
   const [reminderDateIso, setReminderDateIso] = useState<string>(getTodayIso);
   const [showAdminReminderPanel, setShowAdminReminderPanel] = useState<boolean>(false);
+  const [downloadingReminderDocx, setDownloadingReminderDocx] = useState<boolean>(false);
   const [submittingReport, setSubmittingReport] = useState<boolean>(false);
   const [mergingAll, setMergingAll] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -549,13 +565,127 @@ export const MonthlyReportsView: React.FC = () => {
     () =>
       buildDailyReminderWhatsAppMessage({
         compliance: dailyCompliance,
+        recordDeadlineIso: effectiveRecordDeadlineIso,
+        submissionDeadlineIso: effectiveDeadlineIso,
         portalUrl,
       }),
-    [dailyCompliance, portalUrl],
+    [dailyCompliance, effectiveRecordDeadlineIso, effectiveDeadlineIso, portalUrl],
   );
 
   const activeReminderMessage =
     reminderMode === 'cumulative' ? cumulativeReminderMessage : dailyReminderMessage;
+
+  const totalCumulativeSecretariats =
+    cumulativeCompliance.completedOffices.length + cumulativeCompliance.pendingOffices.length;
+  const totalDailySecretariats =
+    dailyCompliance.completedOffices.length + dailyCompliance.pendingOffices.length;
+
+  const gavanaMissingDates = useMemo(() => {
+    const gavanaLogged = new Set(
+      allMonthLogs
+        .filter((l) => l.officeId === 'ofisi_ya_gavana')
+        .map((l) => l.dateKey),
+    );
+    if (reminderMode === 'single') {
+      return gavanaLogged.has(reminderDateIso) ? [] : [reminderDateIso];
+    }
+    return cumulativeCompliance.requiredDates.filter((d) => !gavanaLogged.has(d));
+  }, [allMonthLogs, reminderMode, reminderDateIso, cumulativeCompliance.requiredDates]);
+
+  const gavanaInboxLeaders = useMemo(
+    () =>
+      leaders.filter(
+        (l) =>
+          l.active &&
+          l.officeId === 'ofisi_ya_gavana' &&
+          l.id !== 'michael_jibulika' &&
+          !l.title.toLowerCase().includes('katibu mkuu'),
+      ),
+    [leaders],
+  );
+
+  const katibuMkuuLeader = useMemo(
+    () =>
+      leaders.find((l) => l.id === 'michael_jibulika') ||
+      leaders.find((l) => l.title.toLowerCase().includes('katibu mkuu')) ||
+      leaders.find((l) => l.officeId === 'ofisi_ya_gavana') ||
+      null,
+    [leaders],
+  );
+
+  const buildCurrentReminderLetterDraft = () =>
+    buildReminderLetterDraftData({
+      mode: reminderMode,
+      monthKey,
+      monthLabelSw,
+      cumulativeCompliance,
+      dailyCompliance,
+      recordDeadlineIso: effectiveRecordDeadlineIso,
+      submissionDeadlineIso: effectiveDeadlineIso,
+      portalUrl,
+      senderLeaderId: katibuMkuuLeader?.id || 'michael_jibulika',
+      senderName: katibuMkuuLeader?.fullName,
+      senderTitle: katibuMkuuLeader?.title,
+    });
+
+  const handleOpenReminderLetterInStudio = () => {
+    if (!onOpenAnnouncementStudio) return;
+    const draft = buildCurrentReminderLetterDraft();
+    onOpenAnnouncementStudio({
+      officeId: 'ofisi_ya_gavana',
+      title: draft.title,
+      dateText: draft.dateText,
+      blocks: draft.blocks,
+      signatoryLeaderIds: draft.signatoryLeaderIds,
+      includeStamp: true,
+      includeQr: true,
+      adminOnlyPrivate: true,
+      feedbackMessage:
+        'Barua rasmi ya kikumbusho imefunguliwa ikiwa na sahihi yako na muhuri wa Ofisi. Unaweza kuipakua kama PDF, PNG au Word (.docx). Ofisi ya Gavana haijatajwa kabisa kwenye orodha.',
+    });
+  };
+
+  const handleDownloadReminderLetterDocx = async () => {
+    setDownloadingReminderDocx(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const draft = buildCurrentReminderLetterDraft();
+      const qrText = buildGavanaContactsQrText(leaders, {}, branding.academicYear);
+      const footerQrDataUrl = await generateQrDataUrl(qrText);
+      await exportOfficialDocToDocx(
+        {
+          docData: {
+            officeName: draft.officeName,
+            dateText: draft.dateText,
+            title: draft.title,
+            blocks: draft.blocks,
+            bodyFontFamily: 'Times New Roman',
+            bodyLineHeight: 1.45,
+            headerBarColors: branding.headerBarColors,
+            headerBarHeightPx: branding.headerBarHeightPx,
+            headerBarWidthPct: branding.headerBarWidthPct,
+            includeStamp: true,
+            includeQr: true,
+          },
+          branding,
+          signatoryLeaders: katibuMkuuLeader ? [katibuMkuuLeader] : [],
+          leaderSignatures,
+          officeStampDataUrl: officeAssets.ofisi_ya_gavana?.stampDataUrl,
+          footerQrDataUrl,
+        },
+        `Barua_Rasmi_Kikumbusho_UDOSO_CNMS_${reminderMode === 'single' ? reminderDateIso : monthKey}`,
+      );
+      setFeedback(
+        'Barua rasmi ya kikumbusho yenye sahihi yako na muhuri imepakuliwa kama Word (.docx)!',
+      );
+    } catch (err) {
+      console.error('Failed to export reminder letter docx:', err);
+      setErrorMsg('Imeshindikana kupakua barua rasmi ya Word. Tafadhali jaribu tena.');
+    } finally {
+      setDownloadingReminderDocx(false);
+    }
+  };
 
   const leadersGroupTarget = useMemo(() => {
     const cleanUrl = normalizeGroupUrl(waGroupsConfig?.leadersGroupUrl) || '';
@@ -1954,12 +2084,12 @@ export const MonthlyReportsView: React.FC = () => {
               <BellRing className="w-4 h-4 text-emerald-700 shrink-0" />
               <div>
                 <p className="text-xs font-bold text-slate-900">
-                  Kikumbusho cha Siku Zote Zilizokosa ({formatDisplayDateFromIso(cumulativeCompliance.startDateKey)} – {formatDisplayDateFromIso(cumulativeCompliance.endDateKey)}) · Ofisi Zilizokamilisha Zote: {cumulativeCompliance.completedOffices.length}/8
+                  Kikumbusho cha Siku Zote Zilizokosa ({formatDisplayDateFromIso(cumulativeCompliance.startDateKey)} – {formatDisplayDateFromIso(cumulativeCompliance.endDateKey)}) · Sekretarieti Zilizokamilisha Zote: {cumulativeCompliance.completedOffices.length}/{totalCumulativeSecretariats}
                 </p>
                 <p className="text-[11px] text-slate-600">
                   {cumulativeCompliance.pendingLeaders.length === 0
-                    ? 'Ofisi zote 8 zimeshajaza siku zote zinazotakiwa — hakuna anayesubiri kikumbusho.'
-                    : `Viongozi ${cumulativeCompliance.pendingLeaders.length} wana siku ambazo hawajawahi kujaza. Waliokamilisha siku zote wameondolewa moja kwa moja.`}
+                    ? `Sekretarieti zote ${totalCumulativeSecretariats} zimeshajaza siku zote zinazotakiwa — hakuna anayesubiri kikumbusho.`
+                    : `Viongozi ${cumulativeCompliance.pendingLeaders.length} wana siku ambazo hawajawahi kujaza. Waliokamilisha na Ofisi ya Gavana (Gavana, Naibu Gavana & Katibu Mkuu Mtendaji) wameondolewa kabisa kwenye mkeka wa hadhara.`}
                 </p>
               </div>
             </div>
@@ -2032,7 +2162,7 @@ export const MonthlyReportsView: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                   <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3 space-y-1.5">
                     <p className="font-bold text-emerald-950">
-                      Wamekamilisha Siku Zote ({cumulativeCompliance.completedOffices.length}/8 — Hawaombwi Tena)
+                      Wamekamilisha Siku Zote ({cumulativeCompliance.completedOffices.length}/{totalCumulativeSecretariats} — Hawaombwi Tena)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {cumulativeCompliance.completedOffices.length === 0 ? (
@@ -2067,15 +2197,8 @@ export const MonthlyReportsView: React.FC = () => {
                             className="px-2 py-1 text-[11px] bg-white border border-amber-200 text-amber-950 rounded flex items-center justify-between gap-2"
                           >
                             <span className="font-semibold truncate">{item.leader.fullName}</span>
-                            <span className="font-mono-tabular text-red-700 shrink-0">
-                              Siku {item.missingCount}:{' '}
-                              {item.missingDates
-                                .slice(0, 3)
-                                .map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
-                                .join(', ')}
-                              {item.missingDates.length > 3
-                                ? ` +${item.missingDates.length - 3}`
-                                : ''}
+                            <span className="font-mono-tabular text-red-700 shrink-0 text-right">
+                              Siku {item.missingCount}: {formatMissingDatesCompact(item.missingDates)}
                             </span>
                           </div>
                         ))
@@ -2087,7 +2210,7 @@ export const MonthlyReportsView: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                   <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3 space-y-1.5">
                     <p className="font-bold text-emerald-950">
-                      Wamekamilisha ({dailyCompliance.completedOffices.length}/8 — Hawaombwi Tena)
+                      Wamekamilisha ({dailyCompliance.completedOffices.length}/{totalDailySecretariats} — Hawaombwi Tena)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {dailyCompliance.completedOffices.length === 0 ? (
@@ -2128,6 +2251,105 @@ export const MonthlyReportsView: React.FC = () => {
                 </div>
               )}
 
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    Barua Rasmi ya Kikumbusho (Sahihi & Muhuri wa Katibu Mkuu Mtendaji)
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Inaorodhesha sekretarieti {totalCumulativeSecretariats} pekee (Ofisi ya Gavana haijatajwa kabisa), ikiwa na sahihi yako halisi, muhuri rasmi, na QR code.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onOpenAnnouncementStudio && (
+                    <button
+                      type="button"
+                      onClick={handleOpenReminderLetterInStudio}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Fungua Barua Rasmi (PDF / Muhuri / Sahihi)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleDownloadReminderLetterDocx}
+                    disabled={downloadingReminderDocx}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-white border border-blue-900/30 hover:bg-blue-50 disabled:opacity-50 rounded-lg"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {downloadingReminderDocx
+                      ? 'Inaandaa Word...'
+                      : 'Pakua Barua Rasmi (Word .docx)'}
+                  </button>
+                </div>
+              </div>
+
+              {gavanaMissingDates.length > 0 && gavanaInboxLeaders.length > 0 && (
+                <div className="bg-amber-50/70 border border-amber-300 rounded-lg p-3 space-y-2">
+                  <div>
+                    <p className="text-xs font-bold text-amber-950">
+                      Kikumbusho cha Siri (Inbox) — Ofisi ya Gavana Pekee (Hawawekwi Kwenye Mkeka)
+                    </p>
+                    <p className="text-[11px] text-amber-900">
+                      Ofisi ya Gavana ina{' '}
+                      {reminderMode === 'single'
+                        ? `tarehe ${dailyCompliance.displayDate}`
+                        : `siku ${gavanaMissingDates.length} (${formatMissingDatesCompact(gavanaMissingDates)})`}{' '}
+                      ambazo hazijajazwa. Tuma ujumbe binafsi inbox badala ya kuwataja hadharani:
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {gavanaInboxLeaders.map((leader) => {
+                      const privateText = buildGavanaPrivateInboxMessage({
+                        leader,
+                        missingDates: gavanaMissingDates,
+                        mode: reminderMode,
+                        displayDate: dailyCompliance.displayDate,
+                        recordDeadlineIso: effectiveRecordDeadlineIso,
+                        submissionDeadlineIso: effectiveDeadlineIso,
+                        portalUrl,
+                        monthKey,
+                      });
+                      return (
+                        <div
+                          key={leader.id}
+                          className="flex flex-wrap items-center gap-1.5 bg-white border border-amber-200 rounded-md px-2.5 py-1.5 text-[11px]"
+                        >
+                          <span className="font-semibold text-slate-900">
+                            {leader.fullName}
+                          </span>
+                          <span className="text-slate-500">({leader.title})</span>
+                          <a
+                            href={buildWhatsAppSendTextUrl(privateText)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded"
+                          >
+                            <Send className="w-3 h-3" />
+                            Inbox WhatsApp
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(privateText).then(() => {
+                                setFeedback(
+                                  `Ujumbe wa inbox kwa ${leader.fullName} umenakiliwa!`,
+                                );
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
+                          >
+                            <Copy className="w-3 h-3" />
+                            Nakili
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <LeadersGroupDispatchPanel
                 compact
                 heading={
@@ -2135,7 +2357,7 @@ export const MonthlyReportsView: React.FC = () => {
                     ? `Kikumbusho cha Siku Zote Zilizokosa (${formatDisplayDateFromIso(cumulativeCompliance.startDateKey)} – ${formatDisplayDateFromIso(cumulativeCompliance.endDateKey)})`
                     : `Tuma Kikumbusho · ${dailyCompliance.displayDate}`
                 }
-                subheading="Kila kiongozi ambaye ofisi yake haijajaza siku zilizopita anaorodheshwa na tarehe alizokosa; waliokamilisha wameondolewa moja kwa moja."
+                subheading="Orodha inahusisha sekretarieti 7 pekee; waliokamilisha na Ofisi ya Gavana nzima wameondolewa moja kwa moja."
                 defaultMessage={activeReminderMessage}
                 targetGroups={leadersGroupTarget}
                 onAfterAction={(msg) => setFeedback(msg)}
