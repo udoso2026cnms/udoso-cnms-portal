@@ -54,3 +54,23 @@ export function buildLivePresentationQrUrl(
   const base = resolvePublicPortalBaseUrl(configuredPublicUrl);
   return `${base}?live=${encodeURIComponent(meetingId)}`;
 }
+
+export function buildLeaderPlaqueQrUrl(
+  leaderId: string,
+  configuredPublicUrl?: string,
+): string {
+  const base = resolvePublicPortalBaseUrl(configuredPublicUrl);
+  return `${base}?kiongozi=${encodeURIComponent(leaderId)}`;
+}
+
+export function buildFeedbackQrUrl(
+  targetOfficeId?: string,
+  configuredPublicUrl?: string,
+): string {
+  const base = resolvePublicPortalBaseUrl(configuredPublicUrl);
+  if (targetOfficeId && targetOfficeId.trim()) {
+    return `${base}?maoni=${encodeURIComponent(targetOfficeId.trim())}`;
+  }
+  return `${base}?maoni=1`;
+}
+

@@ -4,6 +4,10 @@ import {
   INITIAL_RECOMMENDATION_LETTER,
   RECOMMENDATION_LETTER_ID,
 } from '../data/initialRecommendationLetter';
+import {
+  INITIAL_REGISTRATION_NOTICE,
+  REGISTRATION_NOTICE_ID,
+} from '../data/initialRegistrationNotice';
 import { db } from './firebase';
 import { serializeBlocksForFirestore } from './richDocUtils';
 
@@ -86,3 +90,71 @@ export async function seedRecommendationLetterForAdmin(params: {
   return promise;
 }
 
+let regInFlightPromise: Promise<SeedRecommendationResult> | null = null;
+
+/**
+ * Idempotently seeds the urgent CNMS registration notice issued by Katibu Mkuu Mtendaji
+ * strictly inside the Admin account (`allowedEmails: [BOOTSTRAP_ADMIN_EMAIL]`).
+ */
+export async function seedRegistrationNoticeForAdmin(params: {
+  adminUid: string;
+  adminEmail: string;
+  forceOverwrite?: boolean;
+}): Promise<SeedRecommendationResult> {
+  if (regInFlightPromise && !params.forceOverwrite) {
+    return regInFlightPromise;
+  }
+
+  const run = async (): Promise<SeedRecommendationResult> => {
+    const cleanEmail = (params.adminEmail || BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase();
+    const ref = doc(db, 'officialAnnouncements', REGISTRATION_NOTICE_ID);
+    const gavanaDefaultThemeId =
+      OFFICE_ANNOUNCEMENT_THEMES.ofisi_ya_gavana?.[0]?.id ||
+      INITIAL_REGISTRATION_NOTICE.themeId;
+
+    try {
+      const snap = await getDoc(ref).catch(() => null);
+      if (snap?.exists() && !params.forceOverwrite) {
+        return { ok: true, seeded: false };
+      }
+
+      const payload = {
+        ...INITIAL_REGISTRATION_NOTICE,
+        themeId: gavanaDefaultThemeId,
+        blocks: serializeBlocksForFirestore(INITIAL_REGISTRATION_NOTICE.blocks),
+        createdByUid: snap?.exists()
+          ? String(snap.data()?.createdByUid || params.adminUid)
+          : params.adminUid,
+        createdByEmail: snap?.exists()
+          ? String(snap.data()?.createdByEmail || cleanEmail)
+          : cleanEmail,
+        createdByName: snap?.exists()
+          ? String(snap.data()?.createdByName || 'Michael Fabian Jibulika')
+          : 'Michael Fabian Jibulika',
+        // Strictly inside Katibu Mkuu Mtendaji (Admin) account only!
+        allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
+        createdAt: snap?.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      await setDoc(ref, payload);
+      return { ok: true, seeded: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Failed to seed registration notice:', msg);
+      return { ok: false, seeded: false, error: msg };
+    }
+  };
+
+  const promise = run().finally(() => {
+    if (regInFlightPromise === promise) {
+      regInFlightPromise = null;
+    }
+  });
+
+  if (!params.forceOverwrite) {
+    regInFlightPromise = promise;
+  }
+
+  return promise;
+}

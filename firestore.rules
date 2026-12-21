@@ -1032,6 +1032,155 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidLeaderEvaluation(data, evalId) {
+      return data.keys().hasAll([
+          'id', 'monthKey', 'leaderId', 'officeId',
+          'offlineBonusPts', 'warningStatus', 'adminNote',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'monthKey', 'leaderId', 'officeId',
+          'offlineBonusPts', 'warningStatus', 'adminNote',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.id is string && data.id == evalId && isValidId(data.id)
+        && data.monthKey is string && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.leaderId is string && isValidId(data.leaderId)
+        && data.id == data.monthKey + '__' + data.leaderId
+        && data.officeId is string && isValidId(data.officeId)
+        && data.offlineBonusPts is int && data.offlineBonusPts >= -10 && data.offlineBonusPts <= 15
+        && data.warningStatus in ['none', 'commendation', 'reminder', 'warning', 'allowance_review']
+        && data.adminNote is string && data.adminNote.size() <= 600
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOfficePerformanceSnapshot(data, monthKey) {
+      return data.keys().hasAll([
+          'id', 'monthKey', 'monthLabelSw', 'isPublished',
+          'publishedByUid', 'publishedByName', 'offices',
+          'publishedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'monthKey', 'monthLabelSw', 'isPublished',
+          'publishedByUid', 'publishedByName', 'offices',
+          'publishedAtIso', 'updatedAt'
+        ])
+        && data.id is string && data.id == monthKey && data.id.matches('^\\d{4}-\\d{2}$')
+        && data.monthKey is string && data.monthKey == monthKey
+        && data.monthLabelSw is string && data.monthLabelSw.size() >= 4 && data.monthLabelSw.size() <= 40
+        && data.isPublished is bool
+        && data.publishedByUid is string && data.publishedByUid == request.auth.uid
+        && data.publishedByName is string && data.publishedByName.size() >= 2 && data.publishedByName.size() <= 120
+        && isBoundedMapList(data.offices, 12)
+        && data.publishedAtIso is string && data.publishedAtIso.size() >= 10 && data.publishedAtIso.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicLeaderPlaque(data, leaderId) {
+      return data.keys().hasAll([
+          'leaderId', 'officeId', 'officeName', 'fullName', 'title',
+          'gender', 'blockNumber', 'roomNumber', 'phone', 'showPhoto',
+          'themeId', 'qrMode', 'badgeText', 'warningHeadline',
+          'warningInstruction', 'academicYear', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'leaderId', 'officeId', 'officeName', 'fullName', 'title',
+          'gender', 'blockNumber', 'roomNumber', 'phone', 'showPhoto',
+          'photoDataUrl', 'themeId', 'qrMode', 'badgeText', 'warningHeadline',
+          'warningInstruction', 'academicYear', 'updatedByUid', 'updatedAt'
+        ])
+        && data.leaderId is string && data.leaderId == leaderId && isValidId(data.leaderId)
+        && data.officeId is string && isValidId(data.officeId)
+        && data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 160
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.gender in ['female', 'male']
+        && data.blockNumber in ['10', '11', '12', '13', '14']
+        && (
+          (data.gender == 'female' && data.blockNumber in ['10', '11'])
+          || (data.gender == 'male' && data.blockNumber in ['12', '13', '14'])
+        )
+        && data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 24
+        && data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 25
+        && data.showPhoto is bool
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 220000))
+        && data.themeId in ['royal_navy', 'emerald_gold', 'classic_white']
+        && data.qrMode in ['direct_three_qr', 'direct_whatsapp', 'direct_call', 'direct_sms', 'vcard_offline', 'live_card']
+        && data.badgeText is string && data.badgeText.size() >= 2 && data.badgeText.size() <= 80
+        && data.warningHeadline is string && data.warningHeadline.size() >= 2 && data.warningHeadline.size() <= 120
+        && data.warningInstruction is string && data.warningInstruction.size() >= 2 && data.warningInstruction.size() <= 360
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStudentFeedback(data, feedbackId) {
+      return data.keys().hasAll([
+          'id', 'referenceCode', 'targetOfficeId', 'targetOfficeName',
+          'category', 'subject', 'message',
+          'shareName', 'studentName',
+          'shareStudyYear', 'studyYear',
+          'shareProgram', 'programCode', 'programLabel',
+          'sharePhone', 'phone',
+          'sourceLabel', 'status', 'resolutionNote', 'handledByName',
+          'submittedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'referenceCode', 'targetOfficeId', 'targetOfficeName',
+          'category', 'subject', 'message',
+          'shareName', 'studentName',
+          'shareStudyYear', 'studyYear',
+          'shareProgram', 'programCode', 'programLabel',
+          'sharePhone', 'phone',
+          'sourceLabel', 'status', 'resolutionNote', 'handledByName',
+          'submittedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == feedbackId && isValidId(data.id)
+        && data.referenceCode is string && data.referenceCode.matches('^MN-[A-Z0-9]{4,10}$')
+        && data.targetOfficeId in [
+          'ofisi_ya_gavana', 'elimu_uvumbuzi', 'fedha_mikopo', 'afya_jinsia',
+          'ulinzi_usafirishaji', 'makazi_mazingira', 'michezo_habari',
+          'katiba_sheria', 'general_udoso'
+        ]
+        && data.targetOfficeName is string && data.targetOfficeName.size() >= 2 && data.targetOfficeName.size() <= 160
+        && data.category in ['changamoto', 'maoni', 'pongezi', 'swali', 'nyingine']
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 120
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 2000
+        && data.shareName is bool
+        && data.studentName is string && data.studentName.size() <= 120
+        && (
+          (data.shareName == false && data.studentName == '')
+          || (data.shareName == true && data.studentName.size() >= 2)
+        )
+        && data.shareStudyYear is bool
+        && data.studyYear in ['', 'mwaka_1', 'mwaka_2', 'mwaka_3']
+        && (
+          (data.shareStudyYear == false && data.studyYear == '')
+          || (data.shareStudyYear == true && data.studyYear in ['mwaka_1', 'mwaka_2', 'mwaka_3'])
+        )
+        && data.shareProgram is bool
+        && data.programCode is string && data.programCode.size() <= 80
+        && data.programLabel is string && data.programLabel.size() <= 160
+        && (
+          (data.shareProgram == false && data.programCode == '' && data.programLabel == '')
+          || (data.shareProgram == true && data.programCode.size() >= 2 && data.programLabel.size() >= 2)
+        )
+        && data.sharePhone is bool
+        && data.phone is string && data.phone.size() <= 30
+        && (
+          (data.sharePhone == false && data.phone == '')
+          || (data.sharePhone == true && data.phone.size() >= 9)
+        )
+        && data.sourceLabel is string && data.sourceLabel.size() <= 80
+        && data.status in ['new', 'in_review', 'resolved']
+        && data.resolutionNote is string && data.resolutionNote.size() <= 1000
+        && data.handledByName is string && data.handledByName.size() <= 120
+        && data.submittedAtIso is string && data.submittedAtIso.size() >= 10 && data.submittedAtIso.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ------------------------------------------------------------------
     // Collection Rules
     // ------------------------------------------------------------------
@@ -1938,6 +2087,75 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Monthly Katibu Mkuu Leader Evaluation Adjustments (Admin writes/reads all; leader reads own)
+    match /leaderEvaluations/{evalId} {
+      allow get: if isValidId(evalId)
+        && isActiveLeader()
+        && (isAdmin() || existing().leaderId == getAccount().leaderId);
+      allow list: if isActiveLeader()
+        && (isAdmin() || existing().leaderId == getAccount().leaderId);
+      allow create, update: if isValidId(evalId)
+        && isAdmin()
+        && isValidLeaderEvaluation(incoming(), evalId);
+      allow delete: if isValidId(evalId) && isAdmin();
+    }
+
+    // Published Zero-PII Office-Level Monthly Performance Summaries (all active leaders read published)
+    match /officePerformanceSnapshots/{monthKey} {
+      allow get: if isValidId(monthKey)
+        && isActiveLeader()
+        && (isAdmin() || existing().isPublished == true);
+      allow list: if isActiveLeader()
+        && (isAdmin() || existing().isPublished == true);
+      allow create, update: if isValidId(monthKey)
+        && isAdmin()
+        && isValidOfficePerformanceSnapshot(incoming(), monthKey);
+      allow delete: if isValidId(monthKey) && isAdmin();
+    }
+
+    // Printable Room Door Plaque & Live QR Contact Card per Leader (public single-doc get only; no list scraping)
+    match /publicLeaderPlaques/{leaderId} {
+      allow get: if isValidId(leaderId);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(leaderId)
+        && isActiveLeader()
+        && isValidPublicLeaderPlaque(incoming(), leaderId)
+        && (
+          isAdmin()
+          || (
+            incoming().leaderId == getAccount().leaderId
+            && incoming().officeId == getAccount().officeId
+          )
+        );
+      allow delete: if isValidId(leaderId) && isAdmin();
+    }
+
+    // Zero-Login Student Feedback & Challenges (public create only; strictly scoped office/Admin read & update)
+    match /studentFeedback/{feedbackId} {
+      allow get: if isValidId(feedbackId)
+        && isActiveLeader()
+        && (isAdmin() || existing().targetOfficeId == getAccount().officeId);
+      allow list: if isActiveLeader()
+        && (isAdmin() || existing().targetOfficeId == getAccount().officeId);
+      allow create: if isValidId(feedbackId)
+        && isValidStudentFeedback(incoming(), feedbackId)
+        && incoming().status == 'new'
+        && incoming().resolutionNote == ''
+        && incoming().handledByName == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(feedbackId)
+        && isActiveLeader()
+        && isValidStudentFeedback(incoming(), feedbackId)
+        && (isAdmin() || existing().targetOfficeId == getAccount().officeId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'resolutionNote', 'handledByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(feedbackId) && isAdmin();
     }
   }
 }

@@ -5,12 +5,14 @@ import {
   BarChart3,
   CalendarDays,
   ClipboardList,
+  DoorClosed,
   FileSpreadsheet,
   FileText,
   Headphones,
   Lock,
   Megaphone,
   ShieldCheck,
+  TrendingUp,
   Users,
   Volume2,
 } from 'lucide-react';
@@ -32,6 +34,9 @@ export type NavTab =
   | 'announcement_studio'
   | 'meetings'
   | 'reports'
+  | 'performance'
+  | 'door_plaque'
+  | 'feedback'
   | 'congrats'
   | 'research'
   | 'admin';
@@ -40,6 +45,7 @@ interface OverviewProps {
   onNavigate: (tab: NavTab) => void;
   onOpenVoiceGuide?: (autoStart?: boolean) => void;
   onOpenRecommendationLetter?: () => void;
+  onOpenRegistrationNotice?: () => void;
 }
 
 function getLeaderInitials(name: string): string {
@@ -53,6 +59,7 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
   onNavigate,
   onOpenVoiceGuide,
   onOpenRecommendationLetter,
+  onOpenRegistrationNotice,
 }) => {
   const {
     firebaseUser,
@@ -204,6 +211,40 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           Andaa Tangazo Rasmi
         </button>
       </div>
+
+      {/* Admin-Only Urgent CNMS Registration Notice Card */}
+      {isAdmin && onOpenRegistrationNotice && (
+        <div className="bg-gradient-to-r from-red-50 via-white to-amber-50/70 border-2 border-red-300/90 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(153,27,27,0.08)]">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-red-800 text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 border border-red-300 text-[11px] font-bold text-red-900">
+                  <Lock className="w-3 h-3" />
+                  Siri · Katibu Mkuu Mtendaji Pekee · Ukurasa Mmoja
+                </span>
+              </div>
+              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
+                Tangazo Muhimu: Wanafunzi Ambao Hawajakamilisha Usajili (Maelekezo ya Principal)
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                Wito wa lazima kwa wanafunzi wote wa CNMS kufika Utawala Mkuu wa CNMS saa 3:00 kamili asubuhi — tayari na muhuri, sahihi ya Katibu Mkuu Mtendaji na QR Code (PDF / PNG / Word).
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenRegistrationNotice}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-red-800 hover:bg-red-900 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
+          >
+            <FileText className="w-4 h-4 text-amber-300" />
+            Fungua Tangazo (Ukurasa 1)
+          </button>
+        </div>
+      )}
 
       {/* Admin-Only Confidential Recommendation Letter Card */}
       {isAdmin && onOpenRecommendationLetter && (
@@ -450,6 +491,50 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
             </div>
           </div>
           <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('performance')}
+          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-blue-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
+        >
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-800 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-slate-900 group-hover:text-blue-800 transition-colors">
+                Tathmini ya Utendaji &amp; Uwiano wa Kazi
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {isAdmin
+                  ? 'Ona mchango wa kila kiongozi, gundua kutegeana kazi, na pakua ripoti rasmi ya posho (Word .docx).'
+                  : 'Angalia alama zako za mwezi, uwiano wa kazi ndani ya ofisi yako, na maendeleo ya ofisi zote 8.'}
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-800 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('door_plaque')}
+          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-amber-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
+        >
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
+              <DoorClosed className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-slate-900 group-hover:text-amber-800 transition-colors">
+                Bango la Chumba cha Kiongozi (QR)
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Tengeneza bango la mlangoni (Block 10/11 wadada, 12/13/14 wanaume) lenye QR ya WhatsApp, Piga Simu &amp; SMS.
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-800 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
         </button>
       </div>
 

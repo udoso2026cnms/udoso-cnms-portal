@@ -64,9 +64,16 @@ import {
   INITIAL_RECOMMENDATION_LETTER,
   RECOMMENDATION_LETTER_ID,
 } from '../data/initialRecommendationLetter';
+import {
+  INITIAL_REGISTRATION_NOTICE,
+  REGISTRATION_NOTICE_ID,
+} from '../data/initialRegistrationNotice';
 import { computeAllowedEmails } from '../lib/accessHelpers';
 import { exportOfficialDocToDocx } from '../lib/announcementDocxExport';
-import { seedRecommendationLetterForAdmin } from '../lib/announcementSeeder';
+import {
+  seedRecommendationLetterForAdmin,
+  seedRegistrationNoticeForAdmin,
+} from '../lib/announcementSeeder';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   captureElementToCompressedJpeg,
@@ -531,7 +538,8 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
           .filter(
             (d) =>
               d.officeId === effectiveOfficeId ||
-              (isAdmin && d.id === RECOMMENDATION_LETTER_ID),
+              (isAdmin &&
+                (d.id === RECOMMENDATION_LETTER_ID || d.id === REGISTRATION_NOTICE_ID)),
           )
           .sort((a, b) => (b.dateText || '').localeCompare(a.dateText || ''));
         setSavedDocs(docs);
@@ -553,18 +561,22 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
         );
       }
     });
+    void seedRegistrationNoticeForAdmin({
+      adminUid: firebaseUser.uid,
+      adminEmail: userAccount.emailLower,
+    });
   }, [isAdmin, firebaseUser, userAccount?.emailLower]);
 
   const activeTheme =
     officeThemes.find((t) => t.id === selectedThemeId) || officeThemes[0];
-  const officeAsset =
-    activeDocId === RECOMMENDATION_LETTER_ID
-      ? officeAssets['ofisi_ya_gavana'] || officeAssets[effectiveOfficeId]
-      : officeAssets[effectiveOfficeId];
-  const hasDateLineOnStamp =
-    activeDocId === RECOMMENDATION_LETTER_ID
-      ? false
-      : officeStampHasDateLine(effectiveOfficeId);
+  const isGavanaAdminDoc =
+    activeDocId === RECOMMENDATION_LETTER_ID || activeDocId === REGISTRATION_NOTICE_ID;
+  const officeAsset = isGavanaAdminDoc
+    ? officeAssets['ofisi_ya_gavana'] || officeAssets[effectiveOfficeId]
+    : officeAssets[effectiveOfficeId];
+  const hasDateLineOnStamp = isGavanaAdminDoc
+    ? false
+    : officeStampHasDateLine(effectiveOfficeId);
   const handwrittenStampDateUrl = useMemo(() => {
     if (!hasDateLineOnStamp || !stampDateEnabled || !stampDateText.trim()) return '';
     return buildHandwrittenDateSvgDataUrl(stampDateText, stampDateColor);
@@ -764,9 +776,10 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     const existingSavedDoc = activeDocId
       ? savedDocs.find((d) => d.id === activeDocId)
       : undefined;
-    const isRecLetter = id === RECOMMENDATION_LETTER_ID;
-    const targetOfficeId = isRecLetter ? 'ofisi_ya_gavana' : effectiveOfficeId;
-    const targetOfficeName = isRecLetter
+    const isPrivateOfficeDoc =
+      id === RECOMMENDATION_LETTER_ID || id === REGISTRATION_NOTICE_ID;
+    const targetOfficeId = isPrivateOfficeDoc ? 'ofisi_ya_gavana' : effectiveOfficeId;
+    const targetOfficeName = isPrivateOfficeDoc
       ? 'OFISI YA GAVANA CNMS'
       : currentOffice.name;
 
@@ -1005,6 +1018,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     setActiveDocId(item.id);
     const isPrivateAdminDoc =
       item.id === RECOMMENDATION_LETTER_ID ||
+      item.id === REGISTRATION_NOTICE_ID ||
       (Array.isArray(item.allowedEmails) &&
         item.allowedEmails.length === 1 &&
         item.allowedEmails[0] === BOOTSTRAP_ADMIN_EMAIL);
@@ -1089,10 +1103,48 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     }
   };
 
+  const openRegistrationNotice = () => {
+    const existing = savedDocs.find((d) => d.id === REGISTRATION_NOTICE_ID);
+    const fallbackThemeId =
+      OFFICE_ANNOUNCEMENT_THEMES.ofisi_ya_gavana?.[0]?.id ||
+      INITIAL_REGISTRATION_NOTICE.themeId;
+
+    const docToLoad: OfficialAnnouncementDoc = existing
+      ? existing
+      : {
+          ...INITIAL_REGISTRATION_NOTICE,
+          themeId: fallbackThemeId,
+          createdByUid: firebaseUser?.uid || '',
+          createdByEmail: userAccount?.emailLower || BOOTSTRAP_ADMIN_EMAIL,
+          createdByName: 'Michael Fabian Jibulika',
+          allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
+        };
+
+    loadSavedDoc(docToLoad);
+    setFeedback(
+      'Tangazo la Usajili (Ukurasa Mmoja — Siri ya Katibu Mkuu Mtendaji) limefunguliwa likiwa na muhuri, sahihi na QR! Unaweza kubadili tarehe au maelezo na kupakua PDF, PNG au Word (.docx).',
+    );
+
+    if (!existing && isAdmin && firebaseUser && userAccount?.emailLower) {
+      void seedRegistrationNoticeForAdmin({
+        adminUid: firebaseUser.uid,
+        adminEmail: userAccount.emailLower,
+      });
+    }
+  };
+
   useEffect(() => {
-    if (!isAdmin || autoOpenDocId !== RECOMMENDATION_LETTER_ID) return;
+    if (!isAdmin) return;
+    if (autoOpenDocId !== RECOMMENDATION_LETTER_ID && autoOpenDocId !== REGISTRATION_NOTICE_ID) {
+      return;
+    }
+    const target = autoOpenDocId;
     const timer = window.setTimeout(() => {
-      openRecommendationLetter();
+      if (target === RECOMMENDATION_LETTER_ID) {
+        openRecommendationLetter();
+      } else {
+        openRegistrationNotice();
+      }
       onConsumeAutoOpenDoc?.();
     }, 0);
     return () => window.clearTimeout(timer);
@@ -1347,15 +1399,26 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             <Lock className="w-3.5 h-3.5 text-amber-800" />
             Hifadhi Siri (Katibu Mkuu Mtendaji Pekee — viongozi wengine hawataona)
           </label>
-          {activeDocId !== RECOMMENDATION_LETTER_ID && (
-            <button
-              type="button"
-              onClick={openRecommendationLetter}
-              className="px-3.5 py-1.5 text-[11px] font-bold text-white bg-[#0B1F3A] hover:bg-blue-950 rounded-lg whitespace-nowrap shadow-sm"
-            >
-              Fungua Barua ya Mapendekezo (Michezo &amp; Habari)
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {activeDocId !== REGISTRATION_NOTICE_ID && (
+              <button
+                type="button"
+                onClick={openRegistrationNotice}
+                className="px-3.5 py-1.5 text-[11px] font-bold text-white bg-red-800 hover:bg-red-900 rounded-lg whitespace-nowrap shadow-sm"
+              >
+                Fungua Tangazo la Usajili (Principal)
+              </button>
+            )}
+            {activeDocId !== RECOMMENDATION_LETTER_ID && (
+              <button
+                type="button"
+                onClick={openRecommendationLetter}
+                className="px-3.5 py-1.5 text-[11px] font-bold text-white bg-[#0B1F3A] hover:bg-blue-950 rounded-lg whitespace-nowrap shadow-sm"
+              >
+                Fungua Barua ya Mapendekezo (Michezo &amp; Habari)
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -2520,6 +2583,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                 {savedDocs.map((item) => {
                   const isPrivateItem =
                     item.id === RECOMMENDATION_LETTER_ID ||
+                    item.id === REGISTRATION_NOTICE_ID ||
                     (Array.isArray(item.allowedEmails) &&
                       item.allowedEmails.length === 1 &&
                       item.allowedEmails[0] === BOOTSTRAP_ADMIN_EMAIL);

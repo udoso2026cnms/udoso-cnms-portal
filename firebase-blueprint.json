@@ -924,6 +924,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LeaderEvaluation": {
+      "title": "LeaderEvaluation",
+      "description": "Monthly Katibu Mkuu offline contribution adjustment, warning status, and formal evaluation note per leader.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "leaderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "offlineBonusPts": { "type": "integer" },
+        "warningStatus": { "type": "string", "enum": ["none", "commendation", "reminder", "warning", "allowance_review"] },
+        "adminNote": { "type": "string", "maxLength": 600 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "monthKey", "leaderId", "officeId", "offlineBonusPts", "warningStatus", "adminNote", "updatedByUid", "updatedAt"]
+    },
+    "OfficePerformanceSnapshot": {
+      "title": "OfficePerformanceSnapshot",
+      "description": "Zero-PII monthly office-level performance summary published by Katibu Mkuu Mtendaji so all offices see overall progress.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "monthLabelSw": { "type": "string", "maxLength": 40 },
+        "isPublished": { "type": "boolean" },
+        "publishedByUid": { "type": "string", "maxLength": 128 },
+        "publishedByName": { "type": "string", "maxLength": 120 },
+        "offices": { "type": "array" },
+        "publishedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "monthKey", "monthLabelSw", "isPublished", "publishedByUid", "publishedByName", "offices", "publishedAtIso", "updatedAt"]
+    },
+    "PublicLeaderPlaque": {
+      "title": "PublicLeaderPlaque",
+      "description": "Leader room door plaque configuration intentionally published for QR code contact scanning (single-doc get only).",
+      "type": "object",
+      "properties": {
+        "leaderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "officeName": { "type": "string", "maxLength": 160 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 140 },
+        "gender": { "type": "string", "enum": ["female", "male"] },
+        "blockNumber": { "type": "string", "enum": ["10", "11", "12", "13", "14"] },
+        "roomNumber": { "type": "string", "maxLength": 24 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "showPhoto": { "type": "boolean" },
+        "photoDataUrl": { "type": "string", "maxLength": 220000 },
+        "themeId": { "type": "string", "enum": ["royal_navy", "emerald_gold", "classic_white"] },
+        "qrMode": { "type": "string", "enum": ["direct_three_qr", "direct_whatsapp", "direct_call", "direct_sms", "vcard_offline", "live_card"] },
+        "badgeText": { "type": "string", "maxLength": 80 },
+        "warningHeadline": { "type": "string", "maxLength": 120 },
+        "warningInstruction": { "type": "string", "maxLength": 360 },
+        "academicYear": { "type": "string", "maxLength": 30 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leaderId", "officeId", "officeName", "fullName", "title", "gender", "blockNumber", "roomNumber", "phone", "showPhoto", "themeId", "qrMode", "badgeText", "warningHeadline", "warningInstruction", "academicYear", "updatedByUid", "updatedAt"]
+    },
+    "StudentFeedback": {
+      "title": "StudentFeedback",
+      "description": "Zero-login student feedback, challenge, compliment, or inquiry routed to a specific UDOSO-CNMS office/secretariat or general UDOSO-CNMS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "referenceCode": { "type": "string", "maxLength": 16, "pattern": "^MN-[A-Z0-9]{4,10}$" },
+        "targetOfficeId": { "type": "string", "enum": ["ofisi_ya_gavana", "elimu_uvumbuzi", "fedha_mikopo", "afya_jinsia", "ulinzi_usafirishaji", "makazi_mazingira", "michezo_habari", "katiba_sheria", "general_udoso"] },
+        "targetOfficeName": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["changamoto", "maoni", "pongezi", "swali", "nyingine"] },
+        "subject": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "shareName": { "type": "boolean" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "shareStudyYear": { "type": "boolean" },
+        "studyYear": { "type": "string", "enum": ["", "mwaka_1", "mwaka_2", "mwaka_3"] },
+        "shareProgram": { "type": "boolean" },
+        "programCode": { "type": "string", "maxLength": 80 },
+        "programLabel": { "type": "string", "maxLength": 160 },
+        "sharePhone": { "type": "boolean" },
+        "phone": { "type": "string", "maxLength": 30 },
+        "sourceLabel": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["new", "in_review", "resolved"] },
+        "resolutionNote": { "type": "string", "maxLength": 1000 },
+        "handledByName": { "type": "string", "maxLength": 120 },
+        "submittedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "referenceCode", "targetOfficeId", "targetOfficeName", "category", "subject", "message", "shareName", "studentName", "shareStudyYear", "studyYear", "shareProgram", "programCode", "programLabel", "sharePhone", "phone", "sourceLabel", "status", "resolutionNote", "handledByName", "submittedAtIso", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1062,6 +1154,22 @@
     "/reportDownloadRequests/{requestId}": {
       "schema": { "$ref": "#/entities/ReportDownloadRequest" },
       "description": "One-time early report download requests and Admin approvals per office and month."
+    },
+    "/leaderEvaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/LeaderEvaluation" },
+      "description": "Admin monthly offline contribution adjustments and notes per leader."
+    },
+    "/officePerformanceSnapshots/{monthKey}": {
+      "schema": { "$ref": "#/entities/OfficePerformanceSnapshot" },
+      "description": "Published monthly office-level performance summaries readable by all active leaders."
+    },
+    "/publicLeaderPlaques/{leaderId}": {
+      "schema": { "$ref": "#/entities/PublicLeaderPlaque" },
+      "description": "Printable room door plaque & live QR contact card per leader (public single-doc get only)."
+    },
+    "/studentFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/StudentFeedback" },
+      "description": "Public zero-login student feedback submissions readable only by the target office or Admin."
     }
   }
 }

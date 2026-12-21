@@ -685,3 +685,122 @@ export interface ReportDownloadRequest {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export type LeaderEvaluationWarningStatus =
+  | 'none'
+  | 'commendation'
+  | 'reminder'
+  | 'warning'
+  | 'allowance_review';
+
+export interface LeaderEvaluationDoc {
+  id: string;
+  monthKey: string;
+  leaderId: string;
+  officeId: OfficeId;
+  offlineBonusPts: number;
+  warningStatus: LeaderEvaluationWarningStatus;
+  adminNote: string;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export interface OfficePerformanceSummaryItem {
+  officeId: OfficeId;
+  officeName: string;
+  shortName: string;
+  order: number;
+  leaderCount: number;
+  activeDaysLogged: number;
+  noActivityDays: number;
+  totalRequiredDays: number;
+  reportStatus: 'not_submitted' | 'draft' | 'submitted_on_time' | 'submitted_late' | 'merged';
+  directivesCount: number;
+  crSharesCount: number;
+  announcementsCount: number;
+  meetingsCount: number;
+  officeScore: number;
+  gradeLabel: string;
+  statusLabel: string;
+  hasImbalance: boolean;
+}
+
+export interface OfficePerformanceSnapshotDoc {
+  id: string;
+  monthKey: string;
+  monthLabelSw: string;
+  isPublished: boolean;
+  publishedByUid: string;
+  publishedByName: string;
+  offices: OfficePerformanceSummaryItem[];
+  publishedAtIso: string;
+  updatedAt?: unknown;
+}
+
+export type LeaderDoorPlaqueGender = 'female' | 'male';
+export type LeaderDoorPlaqueThemeId = 'royal_navy' | 'emerald_gold' | 'classic_white';
+export type LeaderDoorPlaqueQrMode =
+  | 'direct_three_qr'
+  | 'direct_whatsapp'
+  | 'direct_call'
+  | 'direct_sms'
+  | 'vcard_offline'
+  | 'live_card';
+
+export interface LeaderDoorPlaqueDoc {
+  leaderId: string;
+  officeId: OfficeId;
+  officeName: string;
+  fullName: string;
+  title: string;
+  gender: LeaderDoorPlaqueGender;
+  blockNumber: '10' | '11' | '12' | '13' | '14';
+  roomNumber: string;
+  phone: string;
+  showPhoto: boolean;
+  photoDataUrl?: string;
+  themeId: LeaderDoorPlaqueThemeId;
+  qrMode: LeaderDoorPlaqueQrMode;
+  badgeText: string;
+  warningHeadline: string;
+  warningInstruction: string;
+  academicYear: string;
+  updatedByUid: string;
+  updatedAt?: unknown;
+}
+
+export type StudentFeedbackTargetId = OfficeId | 'general_udoso';
+export type StudentFeedbackCategory =
+  | 'changamoto'
+  | 'maoni'
+  | 'pongezi'
+  | 'swali'
+  | 'nyingine';
+export type StudentFeedbackStatus = 'new' | 'in_review' | 'resolved';
+
+export interface StudentFeedbackDoc {
+  id: string;
+  referenceCode: string;
+  targetOfficeId: StudentFeedbackTargetId;
+  targetOfficeName: string;
+  category: StudentFeedbackCategory;
+  subject: string;
+  message: string;
+  shareName: boolean;
+  studentName: string;
+  shareStudyYear: boolean;
+  studyYear: '' | 'mwaka_1' | 'mwaka_2' | 'mwaka_3';
+  shareProgram: boolean;
+  programCode: string;
+  programLabel: string;
+  sharePhone: boolean;
+  phone: string;
+  sourceLabel: string;
+  status: StudentFeedbackStatus;
+  resolutionNote: string;
+  handledByName: string;
+  submittedAtIso: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
