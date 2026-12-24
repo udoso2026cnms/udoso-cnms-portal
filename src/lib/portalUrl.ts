@@ -74,3 +74,13 @@ export function buildFeedbackQrUrl(
   return `${base}?maoni=1`;
 }
 
+export function buildPaymentQrUrl(
+  lipaNamba: string,
+  configuredPublicUrl?: string,
+): string {
+  const clean = lipaNamba.replace(/\D/g, '').trim();
+  const base = resolvePublicPortalBaseUrl(configuredPublicUrl);
+  return `${base}?lipa=${encodeURIComponent(clean)}`;
+}
+
+

@@ -41,7 +41,15 @@ export interface AnnouncementExportPayload {
     | 'includeQr'
     | 'signatureSizePx'
     | 'stampSizePx'
-  >;
+  > & {
+    titleColor?: string;
+    footerRuleColor?: string;
+    centeredQrSection?: {
+      heading: string;
+      subheading: string;
+      note?: string;
+    };
+  };
   branding: BrandingConfig;
   signatoryLeaders: LeaderProfile[];
   leaderSignatures: Record<string, LeaderSignatureAsset>;
@@ -331,6 +339,8 @@ export async function buildOfficialDocDocxBlob(
   const baseFont = docData.bodyFontFamily || 'Times New Roman';
   const lineTwips = Math.round((docData.bodyLineHeight || 1.45) * 240);
   const isFormalLetter = docData.title.trim().toUpperCase().startsWith('YAH:');
+  const titleHex = normalizeHexNoHash(docData.titleColor, '1E3A8A');
+  const footerRuleHex = normalizeHexNoHash(docData.footerRuleColor, '1E3A8A');
 
   const noBorder = {
     top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
@@ -536,8 +546,8 @@ export async function buildOfficialDocDocxBlob(
           bold: true,
           font: baseFont,
           size: isFormalLetter ? 24 : 26,
-          color: '1E3A8A',
-          underline: isFormalLetter ? { type: UnderlineType.SINGLE, color: '1E3A8A' } : undefined,
+          color: titleHex,
+          underline: isFormalLetter ? { type: UnderlineType.SINGLE, color: titleHex } : undefined,
         }),
       ],
     }),
@@ -675,6 +685,93 @@ export async function buildOfficialDocDocxBlob(
   };
 
   docData.blocks.forEach(convertBlock);
+
+  // Optional Centered Payment QR Card RIGHT BEFORE Signatory Block
+  if (docData.centeredQrSection && qrImg) {
+    const centerQrBox = fitAspectBox(qrImg.width, qrImg.height, 108, 108);
+    docChildren.push(
+      new Paragraph({ spacing: { before: 80, after: 40 }, children: [] }),
+      new Table({
+        width: { size: 76, type: WidthType.PERCENTAGE },
+        alignment: AlignmentType.CENTER,
+        borders: {
+          top: { style: BorderStyle.SINGLE, size: 12, color: '000000' },
+          bottom: { style: BorderStyle.SINGLE, size: 12, color: '000000' },
+          left: { style: BorderStyle.SINGLE, size: 12, color: '000000' },
+          right: { style: BorderStyle.SINGLE, size: 12, color: '000000' },
+          insideHorizontal: noBorder.top,
+          insideVertical: noBorder.top,
+        },
+        rows: [
+          new TableRow({
+            cantSplit: true,
+            children: [
+              new TableCell({
+                borders: noBorder,
+                margins: { top: 80, bottom: 80, left: 100, right: 100 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 40 },
+                    children: [
+                      new TextRun({
+                        text: docData.centeredQrSection.heading,
+                        bold: true,
+                        font: baseFont,
+                        size: 17,
+                        color: '000000',
+                      }),
+                    ],
+                  }),
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 40 },
+                    children: [
+                      new ImageRun({
+                        data: qrImg.bytes,
+                        transformation: { width: centerQrBox.w, height: centerQrBox.h },
+                        type: qrImg.type,
+                      }),
+                    ],
+                  }),
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: docData.centeredQrSection.note ? 30 : 0 },
+                    children: [
+                      new TextRun({
+                        text: docData.centeredQrSection.subheading,
+                        bold: true,
+                        font: baseFont,
+                        size: 17,
+                        color: '000000',
+                      }),
+                    ],
+                  }),
+                  ...(docData.centeredQrSection.note
+                    ? [
+                        new Paragraph({
+                          alignment: AlignmentType.CENTER,
+                          spacing: { before: 0, after: 0 },
+                          children: [
+                            new TextRun({
+                              text: docData.centeredQrSection.note,
+                              bold: true,
+                              font: baseFont,
+                              size: 14,
+                              color: '000000',
+                            }),
+                          ],
+                        }),
+                      ]
+                    : []),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
+  }
 
   // Official Signatories (supports 1, 2, or 3 signatories + Stamp cleanly)
   if (signatoryLeaders.length > 0 || stampImg) {
@@ -874,10 +971,11 @@ export async function buildOfficialDocDocxBlob(
   const footerLine2 = branding.footerLine2;
   const footerContact = branding.footerContact;
   const contactSplit = splitEmailFromFooterContact(footerContact);
-  const qrBox = qrImg ? fitAspectBox(qrImg.width, qrImg.height, 58, 58) : { w: 58, h: 58 };
+  const showFooterQr = Boolean(qrImg && !docData.centeredQrSection);
+  const qrBox = showFooterQr && qrImg ? fitAspectBox(qrImg.width, qrImg.height, 58, 58) : { w: 58, h: 58 };
 
   const footerTopBorder = {
-    top: { style: BorderStyle.SINGLE, size: 8, color: '1E3A8A' },
+    top: { style: BorderStyle.SINGLE, size: 8, color: footerRuleHex },
     bottom: noBorder.bottom,
     left: noBorder.left,
     right: noBorder.right,
@@ -897,7 +995,7 @@ export async function buildOfficialDocDocxBlob(
       new TableRow({
         children: [
           new TableCell({
-            width: { size: qrImg ? 84 : 100, type: WidthType.PERCENTAGE },
+            width: { size: showFooterQr ? 84 : 100, type: WidthType.PERCENTAGE },
             borders: footerTopBorder,
             verticalAlign: VerticalAlign.CENTER,
             margins: { top: 80, bottom: 20, left: 40, right: 40 },
@@ -956,7 +1054,7 @@ export async function buildOfficialDocDocxBlob(
               }),
             ],
           }),
-          ...(qrImg
+          ...(showFooterQr && qrImg
             ? [
                 new TableCell({
                   width: { size: 16, type: WidthType.PERCENTAGE },

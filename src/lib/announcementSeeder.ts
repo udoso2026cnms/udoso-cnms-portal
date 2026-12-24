@@ -8,6 +8,10 @@ import {
   INITIAL_REGISTRATION_NOTICE,
   REGISTRATION_NOTICE_ID,
 } from '../data/initialRegistrationNotice';
+import {
+  INITIAL_WATUMISHI_MEETING_NOTICE,
+  WATUMISHI_MEETING_NOTICE_ID,
+} from '../data/initialWatumishiMeetingNotice';
 import { db } from './firebase';
 import { serializeBlocksForFirestore } from './richDocUtils';
 
@@ -108,19 +112,24 @@ export async function seedRegistrationNoticeForAdmin(params: {
   const run = async (): Promise<SeedRecommendationResult> => {
     const cleanEmail = (params.adminEmail || BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase();
     const ref = doc(db, 'officialAnnouncements', REGISTRATION_NOTICE_ID);
-    const gavanaDefaultThemeId =
-      OFFICE_ANNOUNCEMENT_THEMES.ofisi_ya_gavana?.[0]?.id ||
-      INITIAL_REGISTRATION_NOTICE.themeId;
 
     try {
       const snap = await getDoc(ref).catch(() => null);
       if (snap?.exists() && !params.forceOverwrite) {
-        return { ok: true, seeded: false };
+        const raw = JSON.stringify(snap.data() || {});
+        const isStale =
+          raw.includes('UDOSO/CNMS/KMM/2026') ||
+          raw.includes('#991B1B') ||
+          raw.includes('#1E3A8A') ||
+          !raw.includes('mpaka sasa hivi');
+        if (!isStale) {
+          return { ok: true, seeded: false };
+        }
       }
 
       const payload = {
         ...INITIAL_REGISTRATION_NOTICE,
-        themeId: gavanaDefaultThemeId,
+        themeId: INITIAL_REGISTRATION_NOTICE.themeId,
         blocks: serializeBlocksForFirestore(INITIAL_REGISTRATION_NOTICE.blocks),
         createdByUid: snap?.exists()
           ? String(snap.data()?.createdByUid || params.adminUid)
@@ -158,3 +167,72 @@ export async function seedRegistrationNoticeForAdmin(params: {
 
   return promise;
 }
+
+let wtmInFlightPromise: Promise<SeedRecommendationResult> | null = null;
+
+/**
+ * Idempotently seeds the Watumishi meeting & sports contribution notice
+ * strictly inside the Katibu Mkuu Mtendaji (Admin) account (`allowedEmails: [BOOTSTRAP_ADMIN_EMAIL]`).
+ */
+export async function seedWatumishiMeetingNoticeForAdmin(params: {
+  adminUid: string;
+  adminEmail: string;
+  forceOverwrite?: boolean;
+}): Promise<SeedRecommendationResult> {
+  if (wtmInFlightPromise && !params.forceOverwrite) {
+    return wtmInFlightPromise;
+  }
+
+  const run = async (): Promise<SeedRecommendationResult> => {
+    const cleanEmail = (params.adminEmail || BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase();
+    const ref = doc(db, 'officialAnnouncements', WATUMISHI_MEETING_NOTICE_ID);
+
+    try {
+      const snap = await getDoc(ref).catch(() => null);
+      if (snap?.exists() && !params.forceOverwrite) {
+        const raw = JSON.stringify(snap.data() || {});
+        if (raw.includes('kulipa moja kwa moja kwenda Ofisi ya Gavana')) {
+          return { ok: true, seeded: false };
+        }
+      }
+
+      const payload = {
+        ...INITIAL_WATUMISHI_MEETING_NOTICE,
+        themeId: INITIAL_WATUMISHI_MEETING_NOTICE.themeId,
+        blocks: serializeBlocksForFirestore(INITIAL_WATUMISHI_MEETING_NOTICE.blocks),
+        createdByUid: snap?.exists()
+          ? String(snap.data()?.createdByUid || params.adminUid)
+          : params.adminUid,
+        createdByEmail: snap?.exists()
+          ? String(snap.data()?.createdByEmail || cleanEmail)
+          : cleanEmail,
+        createdByName: snap?.exists()
+          ? String(snap.data()?.createdByName || 'Michael Fabian Jibulika')
+          : 'Michael Fabian Jibulika',
+        allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
+        createdAt: snap?.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      await setDoc(ref, payload);
+      return { ok: true, seeded: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Failed to seed watumishi meeting notice:', msg);
+      return { ok: false, seeded: false, error: msg };
+    }
+  };
+
+  const promise = run().finally(() => {
+    if (wtmInFlightPromise === promise) {
+      wtmInFlightPromise = null;
+    }
+  });
+
+  if (!params.forceOverwrite) {
+    wtmInFlightPromise = promise;
+  }
+
+  return promise;
+}
+

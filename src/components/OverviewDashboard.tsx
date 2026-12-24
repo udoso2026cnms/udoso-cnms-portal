@@ -38,6 +38,7 @@ export type NavTab =
   | 'door_plaque'
   | 'feedback'
   | 'congrats'
+  | 'student_lists'
   | 'research'
   | 'admin';
 
@@ -46,6 +47,7 @@ interface OverviewProps {
   onOpenVoiceGuide?: (autoStart?: boolean) => void;
   onOpenRecommendationLetter?: () => void;
   onOpenRegistrationNotice?: () => void;
+  onOpenWatumishiMeetingNotice?: () => void;
 }
 
 function getLeaderInitials(name: string): string {
@@ -60,6 +62,7 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
   onOpenVoiceGuide,
   onOpenRecommendationLetter,
   onOpenRegistrationNotice,
+  onOpenWatumishiMeetingNotice,
 }) => {
   const {
     firebaseUser,
@@ -211,6 +214,73 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           Andaa Tangazo Rasmi
         </button>
       </div>
+
+      {/* Admin-Only Official 3-Year CNMS Student Lists Card */}
+      {isAdmin && (
+        <div className="bg-gradient-to-r from-blue-50 via-white to-amber-50/60 border-2 border-[#0B1F3A]/20 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(11,31,58,0.06)]">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
+              <Users className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 border border-blue-200 text-[11px] font-bold text-[#0B1F3A]">
+                  Fomu 3 · Jumla Wanafunzi 479
+                </span>
+              </div>
+              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
+                Orodha Rasmi za Wanafunzi wa CNMS 2026/2027 (Mwaka wa 1, 2 &amp; 3)
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                Fomu tatu rasmi zilizopangwa kwa miaka na programu (Mwaka 1: 260 · Mwaka 2: 160 · Mwaka 3: 59), zikiwa tayari na header, muhuri, sahihi ya Katibu Mkuu Mtendaji na upakuaji wa PDF au Word (.docx).
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('student_lists')}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-[#0B1F3A] hover:bg-[#16345c] rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
+          >
+            <Users className="w-4 h-4 text-amber-300" />
+            Fungua Fomu 3 (PDF/Word)
+          </button>
+        </div>
+      )}
+
+      {/* Admin-Only Watumishi Meeting & HaloPesa QR Notice Card */}
+      {isAdmin && onOpenWatumishiMeetingNotice && (
+        <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50/70 border-2 border-emerald-300/90 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(6,95,70,0.08)]">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-emerald-800 text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
+              <CalendarDays className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-[11px] font-bold text-emerald-900">
+                  <Lock className="w-3 h-3" />
+                  Leo 24/12/2026 · Ukurasa Mmoja · HaloPesa QR
+                </span>
+              </div>
+              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
+                Taarifa ya Kikao cha Watumishi &amp; Mchango wa Michezo CNMS
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                Saa 1:00 usiku (7:00 PM) · Block 11, Room 15 · Ajenda 3, Mchango Tsh 10,000/=, HaloPesa Lipa Namba 23528254 yenye QR Code, muhuri na sahihi ya Katibu Mkuu Mtendaji.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenWatumishiMeetingNotice}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
+          >
+            <CalendarDays className="w-4 h-4 text-amber-300" />
+            Fungua Kikao cha Leo (Ukurasa 1)
+          </button>
+        </div>
+      )}
 
       {/* Admin-Only Urgent CNMS Registration Notice Card */}
       {isAdmin && onOpenRegistrationNotice && (

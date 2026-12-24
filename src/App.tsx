@@ -13,6 +13,7 @@ import {
   MessageSquareText,
   ShieldCheck,
   TrendingUp,
+  Users,
   X,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -21,10 +22,12 @@ import { LoginGate } from './components/LoginGate';
 import type { StudioPrefillDraft } from './components/OfficialAnnouncementStudio';
 import { NotificationsManager } from './components/NotificationsManager';
 import type { NavTab } from './components/OverviewDashboard';
+import { StudentYearListsView } from './components/StudentYearListsView';
 import { SwahiliVoiceGuideBot } from './components/SwahiliVoiceGuideBot';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RECOMMENDATION_LETTER_ID } from './data/initialRecommendationLetter';
 import { REGISTRATION_NOTICE_ID } from './data/initialRegistrationNotice';
+import { WATUMISHI_MEETING_NOTICE_ID } from './data/initialWatumishiMeetingNotice';
 import type { OfficeId } from './types/udoso';
 
 const OverviewDashboard = lazy(() =>
@@ -88,6 +91,11 @@ const PublicLeaderContactPage = lazy(() =>
 const PublicFeedbackPage = lazy(() =>
   import('./components/PublicFeedbackPage').then((m) => ({
     default: m.PublicFeedbackPage,
+  })),
+);
+const PublicPaymentPage = lazy(() =>
+  import('./components/PublicPaymentPage').then((m) => ({
+    default: m.PublicPaymentPage,
   })),
 );
 const StudentFeedbackInboxView = lazy(() =>
@@ -158,6 +166,12 @@ const MainShell: React.FC = () => {
   const handleOpenRegistrationNotice = useCallback(() => {
     setPreviewOfficeId('ofisi_ya_gavana');
     setAutoOpenStudioDocId(REGISTRATION_NOTICE_ID);
+    setActiveTab('announcement_studio');
+  }, [setPreviewOfficeId]);
+
+  const handleOpenWatumishiMeetingNotice = useCallback(() => {
+    setPreviewOfficeId('ofisi_ya_gavana');
+    setAutoOpenStudioDocId(WATUMISHI_MEETING_NOTICE_ID);
     setActiveTab('announcement_studio');
   }, [setPreviewOfficeId]);
 
@@ -257,6 +271,11 @@ const MainShell: React.FC = () => {
 
   if (isAdmin) {
     navItems.push(
+      {
+        id: 'student_lists',
+        label: 'Orodha ya Wanafunzi',
+        icon: <Users className="w-4 h-4 shrink-0" />,
+      },
       {
         id: 'research',
         label: 'Utafiti & KoboToolbox',
@@ -592,6 +611,9 @@ const MainShell: React.FC = () => {
                 onOpenVoiceGuide={handleOpenVoiceGuide}
                 onOpenRecommendationLetter={isAdmin ? handleOpenRecommendationLetter : undefined}
                 onOpenRegistrationNotice={isAdmin ? handleOpenRegistrationNotice : undefined}
+                onOpenWatumishiMeetingNotice={
+                  isAdmin ? handleOpenWatumishiMeetingNotice : undefined
+                }
               />
             )}
             {activeTab === 'directives' && <DirectivesWhatsAppView />}
@@ -627,6 +649,7 @@ const MainShell: React.FC = () => {
             {activeTab === 'door_plaque' && <RoomDoorPlaqueStudio />}
             {activeTab === 'feedback' && <StudentFeedbackInboxView />}
             {activeTab === 'congrats' && <CongratsPosterStudio />}
+            {activeTab === 'student_lists' && isAdmin && <StudentYearListsView />}
             {activeTab === 'research' && isAdmin && <ResearchSurveyView />}
             {activeTab === 'admin' && <AdminVaultView />}
           </Suspense>
@@ -656,7 +679,7 @@ const MainShell: React.FC = () => {
 };
 
 function detectPublicQrRoute(): {
-  type: 'meeting' | 'live' | 'survey' | 'kiongozi' | 'maoni';
+  type: 'meeting' | 'live' | 'survey' | 'kiongozi' | 'maoni' | 'lipa';
   id: string;
 } | null {
   try {
@@ -671,6 +694,8 @@ function detectPublicQrRoute(): {
     if (kiongoziId) return { type: 'kiongozi', id: kiongoziId };
     const maoniTarget = params.get('maoni')?.trim();
     if (maoniTarget) return { type: 'maoni', id: maoniTarget };
+    const lipaNamba = params.get('lipa')?.trim();
+    if (lipaNamba) return { type: 'lipa', id: lipaNamba };
 
     // Fallback: parse query params embedded in hash (e.g. #/?meeting=...)
     const hash = window.location.hash || '';
@@ -687,6 +712,8 @@ function detectPublicQrRoute(): {
       if (hKiongozi) return { type: 'kiongozi', id: hKiongozi };
       const hMaoni = hashParams.get('maoni')?.trim();
       if (hMaoni) return { type: 'maoni', id: hMaoni };
+      const hLipa = hashParams.get('lipa')?.trim();
+      if (hLipa) return { type: 'lipa', id: hLipa };
     }
   } catch {
     // ignore malformed URL
@@ -696,7 +723,7 @@ function detectPublicQrRoute(): {
 
 export default function App() {
   const [publicRoute, setPublicRoute] = useState<{
-    type: 'meeting' | 'live' | 'survey' | 'kiongozi' | 'maoni';
+    type: 'meeting' | 'live' | 'survey' | 'kiongozi' | 'maoni' | 'lipa';
     id: string;
   } | null>(() => detectPublicQrRoute());
 
@@ -708,12 +735,14 @@ export default function App() {
       url.searchParams.delete('survey');
       url.searchParams.delete('kiongozi');
       url.searchParams.delete('maoni');
+      url.searchParams.delete('lipa');
       if (
         url.hash.includes('meeting=') ||
         url.hash.includes('live=') ||
         url.hash.includes('survey=') ||
         url.hash.includes('kiongozi=') ||
-        url.hash.includes('maoni=')
+        url.hash.includes('maoni=') ||
+        url.hash.includes('lipa=')
       ) {
         url.hash = '';
       }
@@ -782,6 +811,19 @@ export default function App() {
         <Suspense fallback={<TabLoadingFallback />}>
           <PublicFeedbackPage
             initialTarget={publicRoute.id === '1' ? undefined : publicRoute.id}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
+  if (publicRoute?.type === 'lipa') {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<TabLoadingFallback />}>
+          <PublicPaymentPage
+            lipaNamba={publicRoute.id}
+            onOpenPortalLogin={handleOpenPortalLogin}
           />
         </Suspense>
       </ErrorBoundary>

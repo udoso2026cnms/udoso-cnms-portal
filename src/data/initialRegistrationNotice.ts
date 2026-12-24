@@ -1,4 +1,3 @@
-import { DEFAULT_HEADER_BAR_COLORS } from './cnmsConstants';
 import type {
   OfficialAnnouncementDoc,
   RichDocBlock,
@@ -6,6 +5,15 @@ import type {
 } from '../types/udoso';
 
 export const REGISTRATION_NOTICE_ID = 'ann_reg_urgent_cnms_2026';
+
+const BLACK = '#000000';
+const NOTICE_HEADER_BAR_COLORS = [
+  '#000000',
+  '#27272A',
+  '#000000',
+  '#27272A',
+  '#000000',
+];
 
 const p = (
   segments: RichTextSegment[],
@@ -20,165 +28,155 @@ const p = (
 const rawBlocks: RichDocBlock[] = [
   p(
     [
-      { text: 'Kumb. Na.: ', bold: true, fontSizePt: 10.5 },
-      { text: 'UDOSO/CNMS/KMM/2026/........', fontSizePt: 10.5 },
-    ],
-    'left',
-  ),
-  p(
-    [
       {
         text: 'Ndugu Wanafunzi wa Ndaki ya Sayansi Asilia na Hisabati (CNMS),',
         bold: true,
-        fontSizePt: 11,
+        color: BLACK,
+        fontSizePt: 11.5,
       },
     ],
     'left',
   ),
   p([
     {
-      text: 'Ofisi ya Gavana, Serikali ya Wanafunzi (UDOSO) — Ndaki ya Sayansi Asilia na Hisabati (CNMS), inapenda kuwapa taarifa rasmi wanafunzi wote kuwa imepokea maelekezo kutoka kwa ',
-      fontSizePt: 11,
-    },
-    {
-      text: 'Mkuu wa Ndaki (Principal — CNMS)',
-      bold: true,
-      fontSizePt: 11,
-    },
-    {
-      text: ' kuhusu ufuatiliaji na ukamilishaji wa usajili wa masomo kwa wanafunzi wote wa Ndaki yetu.',
-      fontSizePt: 11,
-    },
-  ]),
-  p([
-    {
-      text: 'Kwa mujibu wa maelekezo hayo, ',
-      fontSizePt: 11,
-    },
-    {
-      text: 'wanafunzi wote wa Ndaki ya Sayansi Asilia na Hisabati (CNMS) ambao bado hawajakamilisha usajili wao',
-      bold: true,
-      fontSizePt: 11,
-    },
-    {
-      text: ' wanaagizwa kufika binafsi na bila kukosa katika ',
-      fontSizePt: 11,
+      text: 'Kufuatia kikao cha ',
+      color: BLACK,
+      fontSizePt: 11.5,
     },
     {
       text: 'Utawala Mkuu wa CNMS',
       bold: true,
-      fontSizePt: 11,
+      color: BLACK,
+      fontSizePt: 11.5,
     },
     {
-      text: ' majira ya ',
-      fontSizePt: 11,
+      text: ' cha leo tarehe ',
+      color: BLACK,
+      fontSizePt: 11.5,
     },
     {
-      text: 'saa 3:00 kamili asubuhi',
+      text: '22/12/2026',
       bold: true,
-      color: '#991B1B',
-      fontSizePt: 11,
+      color: BLACK,
+      fontSizePt: 11.5,
     },
     {
-      text: ' kwa ajili ya kuhudumiwa na kukamilisha taratibu husika za usajili.',
-      fontSizePt: 11,
+      text: ', Ofisi ya Gavana (UDOSO — CNMS) inapenda kuwataarifu ',
+      color: BLACK,
+      fontSizePt: 11.5,
+    },
+    {
+      text: 'wanafunzi wote wa CNMS ambao hawajakamilisha usajili mpaka sasa hivi',
+      bold: true,
+      color: BLACK,
+      fontSizePt: 11.5,
+    },
+    {
+      text: ' — na waliokuwa wamepangiwa kufika katika ',
+      color: BLACK,
+      fontSizePt: 11.5,
+    },
+    {
+      text: 'kundi la pili la saa 8:00 mchana',
+      bold: true,
+      color: BLACK,
+      fontSizePt: 11.5,
+    },
+    {
+      text: ' — kuwa ',
+      color: BLACK,
+      fontSizePt: 11.5,
+    },
+    {
+      text: 'hawana haja ya kwenda',
+      bold: true,
+      color: BLACK,
+      fontSizePt: 11.5,
+    },
+    {
+      text: ' katika kikao hicho.',
+      color: BLACK,
+      fontSizePt: 11.5,
     },
   ]),
   {
     id: '',
-    type: 'table',
-    tableHasHeader: true,
-    tableRows: [
+    type: 'bullet_list',
+    align: 'left',
+    items: [
       [
-        [{ text: 'Kipengele', bold: true, fontSizePt: 10.5 }],
-        [{ text: 'Maelezo Rasmi', bold: true, fontSizePt: 10.5 }],
+        { text: 'Walengwa: ', bold: true, color: BLACK, fontSizePt: 11.2 },
+        {
+          text: 'Wanafunzi wote wa CNMS ambao hawajakamilisha usajili mpaka sasa hivi (kundi la saa 8:00 mchana).',
+          bold: true,
+          color: BLACK,
+          fontSizePt: 11.2,
+        },
       ],
       [
-        [{ text: 'Walengwa', bold: true, fontSizePt: 10.5 }],
-        [
-          {
-            text: 'Wanafunzi wote wa CNMS ambao hawajakamilisha usajili',
-            fontSizePt: 10.5,
-          },
-        ],
+        { text: 'Maelekezo: ', bold: true, color: BLACK, fontSizePt: 11.2 },
+        {
+          text: 'Hawana haja ya kwenda Utawala Mkuu leo saa 8:00 mchana.',
+          bold: true,
+          color: BLACK,
+          fontSizePt: 11.2,
+        },
       ],
       [
-        [{ text: 'Mahali', bold: true, fontSizePt: 10.5 }],
-        [
-          {
-            text: 'Utawala Mkuu wa CNMS, Chuo Kikuu cha Dodoma',
-            bold: true,
-            fontSizePt: 10.5,
-          },
-        ],
-      ],
-      [
-        [{ text: 'Muda', bold: true, fontSizePt: 10.5 }],
-        [
-          {
-            text: 'Saa 3:00 kamili asubuhi',
-            bold: true,
-            color: '#991B1B',
-            fontSizePt: 10.5,
-          },
-        ],
-      ],
-      [
-        [{ text: 'Umuhimu', bold: true, fontSizePt: 10.5 }],
-        [
-          {
-            text: 'Ni LAZIMA kwa kila mwanafunzi husika kufika kwa wakati',
-            bold: true,
-            fontSizePt: 10.5,
-          },
-        ],
+        {
+          text: 'Upatikanaji wa Taarifa: ',
+          bold: true,
+          color: BLACK,
+          fontSizePt: 11.2,
+        },
+        {
+          text: 'Yote yaliyozungumzwa yatapatikana kwa wenzao waliohudhuria kikao cha ',
+          color: BLACK,
+          fontSizePt: 11.2,
+        },
+        {
+          text: 'kundi la kwanza (saa 2:30 asubuhi)',
+          bold: true,
+          color: BLACK,
+          fontSizePt: 11.2,
+        },
+        {
+          text: '.',
+          color: BLACK,
+          fontSizePt: 11.2,
+        },
       ],
     ],
   },
   p([
     {
-      text: 'Zingatia: ',
+      text: 'Hivyo, mwanafunzi yeyote wa CNMS ambaye hajakamilisha usajili mpaka sasa na alikuwa kwenye kundi la saa 8:00 mchana ',
+      color: BLACK,
+      fontSizePt: 11.5,
+    },
+    {
+      text: 'asiende Utawala Mkuu saa 8:00 mchana',
       bold: true,
-      color: '#991B1B',
-      fontSizePt: 10.8,
+      color: BLACK,
+      fontSizePt: 11.5,
     },
     {
-      text: 'Kufika kwa kila mwanafunzi wa CNMS ambaye hajakamilisha usajili ni ',
-      fontSizePt: 10.8,
+      text: ', bali apate taarifa zote za kikao kutoka kwa wenzake walioenda kwenye ',
+      color: BLACK,
+      fontSizePt: 11.5,
     },
     {
-      text: 'LAZIMA',
+      text: 'kundi la kwanza la saa 2:30 asubuhi',
       bold: true,
-      fontSizePt: 10.8,
+      color: BLACK,
+      fontSizePt: 11.5,
     },
     {
-      text: '. Tafadhali zingatia muda uliotajwa na fika ukiwa na vielelezo vyako muhimu (kama vitambulisho au risiti za malipo) ili kurahisisha mchakato wa kuhudumiwa.',
-      fontSizePt: 10.8,
+      text: '. Asanteni kwa ushirikiano.',
+      color: BLACK,
+      fontSizePt: 11.5,
     },
   ]),
-  p([
-    {
-      text: 'Tunawaomba wanafunzi wote husika kutoa ushirikiano na kufuata maelekezo haya kwa umakini kwa maslahi ya masomo yenu. Asanteni kwa ushirikiano.',
-      fontSizePt: 10.8,
-    },
-  ]),
-  p(
-    [
-      {
-        text: 'Imetolewa na:',
-        bold: true,
-        fontSizePt: 10.8,
-      },
-      { text: '\n' },
-      {
-        text: 'OFISI YA KATIBU MKUU MTENDAJI — UDOSO CNMS',
-        bold: true,
-        color: '#1E3A8A',
-        fontSizePt: 10.5,
-      },
-    ],
-    'left',
-  ),
 ];
 
 export const INITIAL_REGISTRATION_NOTICE: Omit<
@@ -193,14 +191,14 @@ export const INITIAL_REGISTRATION_NOTICE: Omit<
   id: REGISTRATION_NOTICE_ID,
   officeId: 'ofisi_ya_gavana',
   officeName: 'OFISI YA GAVANA CNMS',
-  themeId: 'gav_1',
-  dateText: '21/12/2026',
+  themeId: 'gav_5',
+  dateText: '22/12/2026',
   title:
-    'TANGAZO MUHIMU KWA WANAFUNZI WOTE WA CNMS AMBAO HAWAJAKAMILISHA USAJILI',
+    'TAARIFA MUHIMU KWA WANAFUNZI WA CNMS AMBAO HAWAJAKAMILISHA USAJILI: KUSITISHWA KWA KIKAO CHA SAA 8:00 MCHANA',
   blocks: rawBlocks.map((b, idx) => ({ ...b, id: `reg_blk_${idx}` })),
   bodyFontFamily: 'Times New Roman',
-  bodyLineHeight: 1.38,
-  headerBarColors: [...DEFAULT_HEADER_BAR_COLORS],
+  bodyLineHeight: 1.32,
+  headerBarColors: [...NOTICE_HEADER_BAR_COLORS],
   headerBarHeightPx: 3,
   headerBarWidthPct: 92,
   signatoryLeaderIds: ['michael_jibulika'],
@@ -208,9 +206,9 @@ export const INITIAL_REGISTRATION_NOTICE: Omit<
   includeQr: true,
   stampPlacement: 'beside_signature',
   stampRotation: 0,
-  stampSizePx: 132,
+  stampSizePx: 128,
   signatureRotation: 0,
-  signatureSizePx: 40,
+  signatureSizePx: 38,
   stampOffsetX: 0,
   stampOffsetY: 0,
   stampDateEnabled: false,

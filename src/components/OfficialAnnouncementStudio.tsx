@@ -68,11 +68,16 @@ import {
   INITIAL_REGISTRATION_NOTICE,
   REGISTRATION_NOTICE_ID,
 } from '../data/initialRegistrationNotice';
+import {
+  INITIAL_WATUMISHI_MEETING_NOTICE,
+  WATUMISHI_MEETING_NOTICE_ID,
+} from '../data/initialWatumishiMeetingNotice';
 import { computeAllowedEmails } from '../lib/accessHelpers';
 import { exportOfficialDocToDocx } from '../lib/announcementDocxExport';
 import {
   seedRecommendationLetterForAdmin,
   seedRegistrationNoticeForAdmin,
+  seedWatumishiMeetingNoticeForAdmin,
 } from '../lib/announcementSeeder';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
@@ -539,7 +544,9 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             (d) =>
               d.officeId === effectiveOfficeId ||
               (isAdmin &&
-                (d.id === RECOMMENDATION_LETTER_ID || d.id === REGISTRATION_NOTICE_ID)),
+                (d.id === RECOMMENDATION_LETTER_ID ||
+                  d.id === REGISTRATION_NOTICE_ID ||
+                  d.id === WATUMISHI_MEETING_NOTICE_ID)),
           )
           .sort((a, b) => (b.dateText || '').localeCompare(a.dateText || ''));
         setSavedDocs(docs);
@@ -565,12 +572,21 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
       adminUid: firebaseUser.uid,
       adminEmail: userAccount.emailLower,
     });
+    void seedWatumishiMeetingNoticeForAdmin({
+      adminUid: firebaseUser.uid,
+      adminEmail: userAccount.emailLower,
+    });
   }, [isAdmin, firebaseUser, userAccount?.emailLower]);
 
   const activeTheme =
     officeThemes.find((t) => t.id === selectedThemeId) || officeThemes[0];
   const isGavanaAdminDoc =
-    activeDocId === RECOMMENDATION_LETTER_ID || activeDocId === REGISTRATION_NOTICE_ID;
+    activeDocId === RECOMMENDATION_LETTER_ID ||
+    activeDocId === REGISTRATION_NOTICE_ID ||
+    activeDocId === WATUMISHI_MEETING_NOTICE_ID;
+  const isMonoBlackDoc =
+    activeDocId === REGISTRATION_NOTICE_ID ||
+    activeDocId === WATUMISHI_MEETING_NOTICE_ID;
   const officeAsset = isGavanaAdminDoc
     ? officeAssets['ofisi_ya_gavana'] || officeAssets[effectiveOfficeId]
     : officeAssets[effectiveOfficeId];
@@ -747,8 +763,11 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
   };
 
   const pages = useMemo(
-    () => paginateBlocks(blocks, signatoryIds.length > 0, bodyLineHeight),
-    [blocks, signatoryIds.length, bodyLineHeight],
+    () =>
+      activeDocId === WATUMISHI_MEETING_NOTICE_ID
+        ? [blocks]
+        : paginateBlocks(blocks, signatoryIds.length > 0, bodyLineHeight),
+    [activeDocId, blocks, signatoryIds.length, bodyLineHeight],
   );
 
   const handleSaveAnnouncement = async (alsoShareToDirectives = false) => {
@@ -777,7 +796,9 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
       ? savedDocs.find((d) => d.id === activeDocId)
       : undefined;
     const isPrivateOfficeDoc =
-      id === RECOMMENDATION_LETTER_ID || id === REGISTRATION_NOTICE_ID;
+      id === RECOMMENDATION_LETTER_ID ||
+      id === REGISTRATION_NOTICE_ID ||
+      id === WATUMISHI_MEETING_NOTICE_ID;
     const targetOfficeId = isPrivateOfficeDoc ? 'ofisi_ya_gavana' : effectiveOfficeId;
     const targetOfficeName = isPrivateOfficeDoc
       ? 'OFISI YA GAVANA CNMS'
@@ -1019,6 +1040,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     const isPrivateAdminDoc =
       item.id === RECOMMENDATION_LETTER_ID ||
       item.id === REGISTRATION_NOTICE_ID ||
+      item.id === WATUMISHI_MEETING_NOTICE_ID ||
       (Array.isArray(item.allowedEmails) &&
         item.allowedEmails.length === 1 &&
         item.allowedEmails[0] === BOOTSTRAP_ADMIN_EMAIL);
@@ -1105,43 +1127,104 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
 
   const openRegistrationNotice = () => {
     const existing = savedDocs.find((d) => d.id === REGISTRATION_NOTICE_ID);
-    const fallbackThemeId =
-      OFFICE_ANNOUNCEMENT_THEMES.ofisi_ya_gavana?.[0]?.id ||
-      INITIAL_REGISTRATION_NOTICE.themeId;
+    const existingRaw = existing ? JSON.stringify(existing) : '';
+    const isStale =
+      !existing ||
+      existingRaw.includes('UDOSO/CNMS/KMM/2026') ||
+      existingRaw.includes('#991B1B') ||
+      existingRaw.includes('#1E3A8A') ||
+      !existingRaw.includes('mpaka sasa hivi');
 
-    const docToLoad: OfficialAnnouncementDoc = existing
-      ? existing
-      : {
+    const docToLoad: OfficialAnnouncementDoc = isStale
+      ? {
           ...INITIAL_REGISTRATION_NOTICE,
-          themeId: fallbackThemeId,
-          createdByUid: firebaseUser?.uid || '',
-          createdByEmail: userAccount?.emailLower || BOOTSTRAP_ADMIN_EMAIL,
-          createdByName: 'Michael Fabian Jibulika',
+          themeId: INITIAL_REGISTRATION_NOTICE.themeId,
+          createdByUid: existing?.createdByUid || firebaseUser?.uid || '',
+          createdByEmail:
+            existing?.createdByEmail ||
+            userAccount?.emailLower ||
+            BOOTSTRAP_ADMIN_EMAIL,
+          createdByName: existing?.createdByName || 'Michael Fabian Jibulika',
           allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
-        };
+        }
+      : existing;
 
     loadSavedDoc(docToLoad);
     setFeedback(
-      'Tangazo la Usajili (Ukurasa Mmoja — Siri ya Katibu Mkuu Mtendaji) limefunguliwa likiwa na muhuri, sahihi na QR! Unaweza kubadili tarehe au maelezo na kupakua PDF, PNG au Word (.docx).',
+      'Tangazo la Usajili (Ukurasa Mmoja — Rangi Nyeusi & Bold) limefunguliwa likiwa na muhuri, sahihi na QR! Unaweza kubadili tarehe au maelezo na kupakua PDF, PNG au Word (.docx).',
     );
 
-    if (!existing && isAdmin && firebaseUser && userAccount?.emailLower) {
+    if (isStale && isAdmin && firebaseUser && userAccount?.emailLower) {
       void seedRegistrationNoticeForAdmin({
         adminUid: firebaseUser.uid,
         adminEmail: userAccount.emailLower,
+        forceOverwrite: Boolean(existing),
       });
     }
   };
 
+  const openWatumishiMeetingNotice = () => {
+    const existing = savedDocs.find((d) => d.id === WATUMISHI_MEETING_NOTICE_ID);
+    const existingRaw = existing ? JSON.stringify(existing) : '';
+    const isStale =
+      !existing ||
+      existing.includeQr !== false ||
+      !existingRaw.includes('AJENDA KUU ZA KIKAO') ||
+      !existingRaw.includes('Jina la Akaunti');
+
+    const docToLoad: OfficialAnnouncementDoc = isStale
+      ? {
+          ...INITIAL_WATUMISHI_MEETING_NOTICE,
+          themeId: INITIAL_WATUMISHI_MEETING_NOTICE.themeId,
+          createdByUid: existing?.createdByUid || firebaseUser?.uid || '',
+          createdByEmail:
+            existing?.createdByEmail ||
+            userAccount?.emailLower ||
+            BOOTSTRAP_ADMIN_EMAIL,
+          createdByName: existing?.createdByName || 'Michael Fabian Jibulika',
+          allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
+        }
+      : existing;
+
+    loadSavedDoc(docToLoad);
+    setIncludeQr(false);
+    setCustomQrDataUrl('');
+    setCustomQrCaption('');
+    setFeedback(
+      'Tangazo la Kikao cha Watumishi (Leo 24/12/2026 — Ukurasa Mmoja) limefunguliwa likiwa limepangiliwa vizuri bila QR code, tayari na muhuri na sahihi!',
+    );
+
+    if (isStale && isAdmin && firebaseUser && userAccount?.emailLower) {
+      void seedWatumishiMeetingNoticeForAdmin({
+        adminUid: firebaseUser.uid,
+        adminEmail: userAccount.emailLower,
+        forceOverwrite: Boolean(existing),
+      });
+    }
+  };
+
+  // Keep the Watumishi notice free of any old payment QR cached in state.
+  useEffect(() => {
+    if (activeDocId !== WATUMISHI_MEETING_NOTICE_ID) return;
+    setCustomQrDataUrl('');
+    setCustomQrCaption('');
+  }, [activeDocId]);
+
   useEffect(() => {
     if (!isAdmin) return;
-    if (autoOpenDocId !== RECOMMENDATION_LETTER_ID && autoOpenDocId !== REGISTRATION_NOTICE_ID) {
+    if (
+      autoOpenDocId !== RECOMMENDATION_LETTER_ID &&
+      autoOpenDocId !== REGISTRATION_NOTICE_ID &&
+      autoOpenDocId !== WATUMISHI_MEETING_NOTICE_ID
+    ) {
       return;
     }
     const target = autoOpenDocId;
     const timer = window.setTimeout(() => {
       if (target === RECOMMENDATION_LETTER_ID) {
         openRecommendationLetter();
+      } else if (target === WATUMISHI_MEETING_NOTICE_ID) {
+        openWatumishiMeetingNotice();
       } else {
         openRegistrationNotice();
       }
@@ -1295,6 +1378,8 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             includeQr,
             signatureSizePx,
             stampSizePx,
+            titleColor: isMonoBlackDoc ? '#000000' : undefined,
+            footerRuleColor: isMonoBlackDoc ? '#000000' : undefined,
           },
           branding,
           signatoryLeaders: orderedSignatories,
@@ -1400,6 +1485,15 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
             Hifadhi Siri (Katibu Mkuu Mtendaji Pekee — viongozi wengine hawataona)
           </label>
           <div className="flex flex-wrap items-center gap-2">
+            {activeDocId !== WATUMISHI_MEETING_NOTICE_ID && (
+              <button
+                type="button"
+                onClick={openWatumishiMeetingNotice}
+                className="px-3.5 py-1.5 text-[11px] font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg whitespace-nowrap shadow-sm"
+              >
+                Fungua Kikao cha Watumishi (Leo)
+              </button>
+            )}
             {activeDocId !== REGISTRATION_NOTICE_ID && (
               <button
                 type="button"
@@ -2584,6 +2678,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                   const isPrivateItem =
                     item.id === RECOMMENDATION_LETTER_ID ||
                     item.id === REGISTRATION_NOTICE_ID ||
+                    item.id === WATUMISHI_MEETING_NOTICE_ID ||
                     (Array.isArray(item.allowedEmails) &&
                       item.allowedEmails.length === 1 &&
                       item.allowedEmails[0] === BOOTSTRAP_ADMIN_EMAIL);
@@ -2648,7 +2743,10 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                     style={{
                       width: A4_WIDTH,
                       height: A4_HEIGHT,
-                      padding: '44px 58px 36px 58px',
+                      padding:
+                        activeDocId === WATUMISHI_MEETING_NOTICE_ID
+                          ? '38px 56px 30px 56px'
+                          : '44px 58px 36px 58px',
                     }}
                   >
                   <div>
@@ -2707,8 +2805,8 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                         <div
                           className={`text-center font-bold uppercase mb-5 ${isFormalLetter ? 'underline underline-offset-4' : ''}`}
                           style={{
-                            fontSize: isFormalLetter ? '12pt' : '13pt',
-                            color: '#1E3A8A',
+                            fontSize: isFormalLetter ? '12pt' : isMonoBlackDoc ? '12pt' : '13pt',
+                            color: isMonoBlackDoc ? '#000000' : '#1E3A8A',
                             fontFamily: bodyFontFamily,
                           }}
                         >
@@ -2719,8 +2817,8 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                       <div
                         className="flex items-center justify-between text-xs mb-4 pb-1 border-b"
                         style={{
-                          borderColor: barColors[0] || '#3B82F6',
-                          color: '#1E3A8A',
+                          borderColor: isMonoBlackDoc ? '#000000' : barColors[0] || '#3B82F6',
+                          color: isMonoBlackDoc ? '#000000' : '#1E3A8A',
                           fontFamily: bodyFontFamily,
                         }}
                       >
@@ -2733,9 +2831,14 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
 
                     {/* Body Blocks at Selected Font & Exact Word Formatting */}
                     <div
-                      className="space-y-3.5 text-black"
+                      className={`${activeDocId === WATUMISHI_MEETING_NOTICE_ID ? 'space-y-3' : 'space-y-3.5'} text-black`}
                       style={{
-                        fontSize: '12pt',
+                        fontSize:
+                          activeDocId === WATUMISHI_MEETING_NOTICE_ID
+                            ? '10.8pt'
+                            : activeDocId === REGISTRATION_NOTICE_ID
+                              ? '11.5pt'
+                              : '12pt',
                         lineHeight: bodyLineHeight,
                         fontFamily: bodyFontFamily,
                       }}
@@ -2752,33 +2855,47 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                           );
                         }
                         if (blk.type === 'table' && blk.tableRows) {
+                          const tableBorderCls = isMonoBlackDoc
+                            ? 'border-black'
+                            : 'border-slate-700';
                           return (
                             <table
                               key={blk.id}
-                              className="w-full border-collapse border border-slate-700 my-2 text-[11pt]"
+                              className={`w-full border-collapse border ${tableBorderCls} my-2 text-[10.4pt]`}
                             >
                               <tbody>
                                 {blk.tableRows.map((row, rIdx) => {
                                   const isHeader = Boolean(blk.tableHasHeader && rIdx === 0);
+                                  const isTwoCol = row.length === 2;
                                   return (
-                                    <tr key={rIdx} className="align-top">
-                                      {row.map((cellSegs, cIdx) =>
-                                        isHeader ? (
+                                    <tr key={rIdx} className="align-middle">
+                                      {row.map((cellSegs, cIdx) => {
+                                        const widthStyle =
+                                          isTwoCol && cIdx === 0
+                                            ? { width: '34%' }
+                                            : isTwoCol && cIdx === 1
+                                              ? { width: '66%' }
+                                              : undefined;
+                                        return isHeader ? (
                                           <th
                                             key={cIdx}
-                                            className="border border-slate-700 bg-slate-100 px-2.5 py-1.5 text-left font-bold"
+                                            style={widthStyle}
+                                            className={`border ${tableBorderCls} bg-slate-100 px-3 py-1.5 text-left font-bold`}
                                           >
                                             <RenderSegments segments={cellSegs} />
                                           </th>
                                         ) : (
                                           <td
                                             key={cIdx}
-                                            className="border border-slate-700 px-2.5 py-1.5 text-left"
+                                            style={widthStyle}
+                                            className={`border ${tableBorderCls} px-3 py-1.5 text-left ${
+                                              isTwoCol && cIdx === 0 ? 'bg-slate-100' : 'bg-white'
+                                            }`}
                                           >
                                             <RenderSegments segments={cellSegs} />
                                           </td>
-                                        ),
-                                      )}
+                                        );
+                                      })}
                                     </tr>
                                   );
                                 })}
@@ -2866,9 +2983,20 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                     {isLastPage &&
                       (signatories.length > 0 ||
                         (includeStamp && Boolean(officeAsset?.stampDataUrl))) && (
-                      <div className="mt-6" style={{ fontSize: '11.5pt' }}>
+                      <div
+                        className={
+                          activeDocId === WATUMISHI_MEETING_NOTICE_ID ? 'mt-5' : 'mt-6'
+                        }
+                        style={{ fontSize: '11.5pt' }}
+                      >
                         {signatories.length > 0 && !isFormalLetter && (
-                          <p className="font-bold mb-3">Imetolewa na;</p>
+                          <p
+                            className={`font-bold ${
+                              activeDocId === WATUMISHI_MEETING_NOTICE_ID ? 'mb-2' : 'mb-3'
+                            }`}
+                          >
+                            Imetolewa na;
+                          </p>
                         )}
 
                         {signatories.length >= 3 ? (
@@ -3202,7 +3330,10 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                   <div className="pt-3 mt-4">
                     <div
                       className="w-full mb-2"
-                      style={{ height: '1px', backgroundColor: '#1E3A8A' }}
+                      style={{
+                        height: '1px',
+                        backgroundColor: isMonoBlackDoc ? '#000000' : '#1E3A8A',
+                      }}
                     />
                     <div className="flex items-center justify-between gap-4">
                       <div
@@ -3213,24 +3344,26 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                         <p>{branding.footerLine2}</p>
                         <p>{branding.footerContact}</p>
                       </div>
-                      {includeQr && resolvedFooterQr && (
-                        <div className="flex flex-col items-center shrink-0">
-                          <img
-                            src={resolvedFooterQr}
-                            alt={customQrCaption || 'QR Mawasiliano ya Ofisi ya Gavana CNMS'}
-                            referrerPolicy="no-referrer"
-                            className="w-16 h-16 object-contain shrink-0"
-                          />
-                          {customQrDataUrl && customQrCaption && (
-                            <span
-                              className="text-center font-bold text-slate-900 leading-tight mt-0.5 max-w-[96px]"
-                              style={{ fontSize: '6.5pt' }}
-                            >
-                              {customQrCaption}
-                            </span>
-                          )}
-                        </div>
-                      )}
+                      {includeQr &&
+                        resolvedFooterQr &&
+                        activeDocId !== WATUMISHI_MEETING_NOTICE_ID && (
+                          <div className="flex flex-col items-center shrink-0">
+                            <img
+                              src={resolvedFooterQr}
+                              alt={customQrCaption || 'QR Mawasiliano ya Ofisi ya Gavana CNMS'}
+                              referrerPolicy="no-referrer"
+                              className="w-16 h-16 object-contain shrink-0"
+                            />
+                            {customQrDataUrl && customQrCaption && (
+                              <span
+                                className="text-center font-bold text-black leading-tight mt-0.5 max-w-[104px]"
+                                style={{ fontSize: '6.5pt' }}
+                              >
+                                {customQrCaption}
+                              </span>
+                            )}
+                          </div>
+                        )}
                     </div>
                   </div>
                 </div>
