@@ -191,6 +191,27 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidAiTrainingConfig(data) {
+      return data.keys().hasAll([
+          'generalRules', 'reportRules', 'announcementRules',
+          'letterRules', 'referenceTemplates',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'generalRules', 'reportRules', 'announcementRules',
+          'letterRules', 'referenceTemplates',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ])
+        && data.generalRules is string && data.generalRules.size() <= 2500
+        && data.reportRules is string && data.reportRules.size() <= 2500
+        && data.announcementRules is string && data.announcementRules.size() <= 2500
+        && data.letterRules is string && data.letterRules.size() <= 2500
+        && data.referenceTemplates is string && data.referenceTemplates.size() <= 3500
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() <= 120
+        && data.updatedAt == request.time;
+    }
+
     function isValidReportSettings(data, monthKey) {
       return data.keys().hasAll([
           'monthKey', 'trackingStartDate', 'deadlineIso',
@@ -1220,6 +1241,14 @@ service cloud.firestore {
       allow get: if isActiveLeader();
       allow list: if false;
       allow create, update: if isAdmin() && isValidExtractedAssetsMeta(incoming());
+      allow delete: if false;
+    }
+
+    // Admin-trainable AI Assistant Rules & Templates (Admin-only write, active leaders read)
+    match /settings/aiTraining {
+      allow get: if isActiveLeader();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidAiTrainingConfig(incoming());
       allow delete: if false;
     }
 

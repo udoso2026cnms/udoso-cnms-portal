@@ -1,9 +1,19 @@
-import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Modality, ThinkingLevel, Type, type FunctionDeclaration } from '@google/genai';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
+import {
+  buildLiveVoiceSystemInstruction,
+  detectSwahiliOrEnglish,
+  getTanzaniaTimeContext,
+  UDOSO_AI_ALLOWED_TABS,
+  UDOSO_AI_SYSTEM_FACTS,
+  type AiLanguageMode,
+  type UdosoAiAction,
+  type UdosoAiTabId,
+} from './src/data/udosoAiKnowledge.ts';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -104,31 +114,25 @@ async function generateStructuredMentorAnswer(params: {
   currentSection: string;
 }): Promise<SpokenAnswerSegment[]> {
   const systemInstruction = buildUdosoSystemInstruction(params);
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: params.question.slice(0, 600),
-    config: {
-      systemInstruction,
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
+  const interaction = await ai.interactions.create({
+    model: 'gemini-3.5-flash-lite',
+    input: params.question.slice(0, 600),
+    system_instruction: systemInstruction,
+    generation_config: { thinking_level: 'minimal', max_output_tokens: 450 },
+    store: false,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
         properties: {
           segments: {
-            type: Type.ARRAY,
+            type: 'array',
             items: {
-              type: Type.OBJECT,
+              type: 'object',
               properties: {
-                text: {
-                  type: Type.STRING,
-                  description:
-                    'Maneno ya Kiswahili fasaha yatakayosomwa kwa sauti bila alama za markdown.',
-                },
-                pauseType: {
-                  type: Type.STRING,
-                  description:
-                    '"short" kwa pumzi fupi baada ya kipande hiki, au "long" kwa kutulia kidogo kabla ya hoja inayofuata.',
-                },
+                text: { type: 'string' },
+                pauseType: { type: 'string' },
               },
               required: ['text', 'pauseType'],
             },
@@ -139,16 +143,16 @@ async function generateStructuredMentorAnswer(params: {
     },
   });
 
-  const rawJson = (response.text || '').trim();
+  const rawJson = (interaction.output_text || '{}').trim();
   const parsed = JSON.parse(rawJson) as {
     segments?: Array<{ text?: string; pauseType?: string }>;
   };
   const cleanSegments = (parsed.segments || [])
     .map((seg) => ({
       text: String(seg.text || '')
-        .replace(/[*#`_~]/g, '')
+        .replace(/[*#`~]/g, '')
         .trim(),
-      pauseAfterMs: seg.pauseType === 'long' ? 1650 : 800,
+      pauseAfterMs: seg.pauseType === 'long' ? 1400 : 700,
     }))
     .filter((s) => s.text.length > 0);
 
@@ -183,9 +187,15 @@ function buildReportAssistantSystemInstruction(params: {
   leaderName: string;
   leaderTitle: string;
   displayDate: string;
+  adminRules?: string;
 }): string {
+  const customRulesBlock =
+    params.adminRules && params.adminRules.trim()
+      ? `\n## MAELEKEZO MAALUM YA KATIBU MKUU MTENDAJI (ADMIN)\n${params.adminRules.trim().slice(0, 4000)}\n`
+      : '';
   return `
 # UDOSO CNMS – AI MONTHLY PERFORMANCE REPORTING ASSISTANT
+${customRulesBlock}
 
 ## SYSTEM ROLE
 You are the official AI-assisted administrative reporting assistant integrated into the existing UDOSO CNMS Monthly Performance Reporting System, University of Dodoma.
@@ -244,6 +254,7 @@ Use this authenticated secretariat as the official reporting context. Never tran
    - Never fabricate or guess an administrative status if the user's description does not clearly establish whether the matter was completed, submitted for awareness only, awaiting approval, awaiting a decision, or assigned for implementation—or if core facts about what happened are too vague.
    - When information is insufficient or ambiguous to classify HATUA or write an accurate report, set needsClarification = true and write ONE short, clear, polite Swahili question in clarificationQuestion (e.g., "Je, taarifa hiyo iliwasilishwa kwa ajili ya kufahamisha uongozi tu, au ili uongozi utoe maelekezo na kuchukua hatua?").
    - Even if needsClarification = false, keep hatua concise using Title Case or clear status + brief administrative context when helpful (e.g., "Kwa Taarifa." or "Kwa Utekelezaji; sekretarieti husika imekabidhiwa jukumu la kufuatilia na kutekeleza maelekezo yaliyowasilishwa.").
+   - Always use dignified, respectful, constructive institutional Kiswahili — NEVER harsh, insulting, mocking, or aggressive language.
    - In field texts (tukio, utekelezaji, hatua), return ONLY clean institutional Kiswahili text—no markdown symbols (*, #, etc.) and no meta commentary.
 `.trim();
 }
@@ -265,6 +276,7 @@ async function generateOfficialReportFields(params: {
   leaderName: string;
   leaderTitle: string;
   displayDate: string;
+  adminRules?: string;
 }): Promise<ReportAssistantResult> {
   const systemInstruction = buildReportAssistantSystemInstruction(params);
   const promptParts = [
@@ -277,48 +289,26 @@ async function generateOfficialReportFields(params: {
   }
 
   let lastErr: unknown = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: promptParts.join('\n\n'),
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: promptParts.join('\n\n'),
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'minimal', max_output_tokens: 520 },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
             properties: {
-              needsClarification: {
-                type: Type.BOOLEAN,
-                description:
-                  'True ONLY if critical facts or administrative position (HATUA) cannot be determined without guessing.',
-              },
-              clarificationQuestion: {
-                type: Type.STRING,
-                description:
-                  'Short, polite clarification question in formal Kiswahili when needsClarification is true; empty string otherwise.',
-              },
-              tukio: {
-                type: Type.STRING,
-                description:
-                  'Official formal Kiswahili heading for TUKIO (concise, accurate, no markdown).',
-              },
-              utekelezaji: {
-                type: Type.STRING,
-                description:
-                  'Coherent formal Kiswahili administrative explanation for UTEKELEZAJI (no invented facts, no markdown).',
-              },
-              hatuaStatus: {
-                type: Type.STRING,
-                description:
-                  'One of the 19 approved statuses in uppercase, or empty string if needsClarification is true.',
-              },
-              hatua: {
-                type: Type.STRING,
-                description:
-                  'Final formatted HATUA field containing the selected administrative status and brief administrative position if helpful.',
-              },
+              needsClarification: { type: 'boolean' },
+              clarificationQuestion: { type: 'string' },
+              tukio: { type: 'string' },
+              utekelezaji: { type: 'string' },
+              hatuaStatus: { type: 'string' },
+              hatua: { type: 'string' },
             },
             required: [
               'needsClarification',
@@ -332,11 +322,11 @@ async function generateOfficialReportFields(params: {
         },
       });
 
-      const rawJson = (response.text || '').trim();
+      const rawJson = (interaction.output_text || '{}').trim();
       const parsed = JSON.parse(rawJson) as Partial<ReportAssistantResult>;
       const sanitize = (s: unknown) =>
         String(s || '')
-          .replace(/[*#`_~]/g, '')
+          .replace(/[*#`~]/g, '')
           .trim();
 
       const statusUpper = sanitize(parsed.hatuaStatus).toUpperCase();
@@ -352,7 +342,7 @@ async function generateOfficialReportFields(params: {
         tukio: sanitize(parsed.tukio),
         utekelezaji: sanitize(parsed.utekelezaji),
         hatuaStatus: normalizedStatus,
-        hatua: sanitize(parsed.hatua),
+        hatua: sanitize(parsed.hatua) || normalizedStatus,
       };
     } catch (err: unknown) {
       lastErr = err;
@@ -362,10 +352,10 @@ async function generateOfficialReportFields(params: {
         msg.includes('RESOURCE_EXHAUSTED') ||
         msg.includes('503') ||
         msg.includes('UNAVAILABLE');
-      if (!isTransient || attempt === 2) {
+      if (!isTransient || attempt === 1) {
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+      await new Promise((r) => setTimeout(r, 450));
     }
   }
 
@@ -966,6 +956,10 @@ async function startServer(): Promise<void> {
       typeof req.body?.displayDate === 'string'
         ? req.body.displayDate.trim().slice(0, 40)
         : '';
+    const adminRules =
+      typeof req.body?.adminRules === 'string'
+        ? req.body.adminRules.trim().slice(0, 4000)
+        : '';
 
     if (!description || description.length < 4) {
       res.status(400).json({
@@ -983,6 +977,7 @@ async function startServer(): Promise<void> {
         leaderName,
         leaderTitle,
         displayDate,
+        adminRules,
       });
       res.json(result);
     } catch (err: unknown) {
@@ -997,14 +992,491 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Fast, low-bandwidth unified UDOSO-CNMS AI Assistant (gemini-helium via Interactions API, store: false)
+  app.post('/api/ai/assistant', async (req, res) => {
+    if (!hasConfiguredGeminiKey()) {
+      res.status(503).json({
+        error: 'Huduma ya AI bado haijaunganishwa na ufunguo wa Gemini.',
+        code: 'KEY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const modeRaw = typeof req.body?.mode === 'string' ? req.body.mode.trim() : 'qa';
+    const mode: 'qa' | 'report' | 'announcement' =
+      modeRaw === 'report' || modeRaw === 'announcement' ? modeRaw : 'qa';
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 2600) : '';
+    const leaderName =
+      typeof req.body?.leaderName === 'string'
+        ? req.body.leaderName.trim().slice(0, 120)
+        : 'Kiongozi';
+    const leaderTitle =
+      typeof req.body?.leaderTitle === 'string'
+        ? req.body.leaderTitle.trim().slice(0, 140)
+        : 'Kiongozi wa UDOSO-CNMS';
+    const officeName =
+      typeof req.body?.officeName === 'string'
+        ? req.body.officeName.trim().slice(0, 160)
+        : 'UDOSO-CNMS';
+    const activeTab =
+      typeof req.body?.activeTab === 'string' ? req.body.activeTab.trim().slice(0, 60) : 'overview';
+    const dateLabel =
+      typeof req.body?.dateLabel === 'string' ? req.body.dateLabel.trim().slice(0, 40) : '';
+    const docType = req.body?.docType === 'barua' ? 'barua' : 'tangazo';
+    const voiceGender = req.body?.voiceGender === 'female' ? 'female' : 'male';
+    const langRaw = typeof req.body?.language === 'string' ? req.body.language.trim() : 'auto';
+    const language: AiLanguageMode = langRaw === 'sw' || langRaw === 'en' ? langRaw : 'auto';
+    const adminRules =
+      typeof req.body?.adminRules === 'string' ? req.body.adminRules.trim().slice(0, 5000) : '';
+    const rawHistory: unknown[] = Array.isArray(req.body?.history) ? req.body.history : [];
+    const conversationHistory = rawHistory
+      .slice(-6)
+      .map((item: unknown) => {
+        if (!item || typeof item !== 'object') return null;
+        const rec = item as { role?: unknown; text?: unknown };
+        const role = rec.role === 'user' ? 'Leader' : 'AI';
+        const text = typeof rec.text === 'string' ? rec.text.trim().slice(0, 420) : '';
+        return text ? `${role}: ${text}` : null;
+      })
+      .filter((line: string | null): line is string => Boolean(line))
+      .join('\n');
+
+    if (!prompt || prompt.length < 2) {
+      res.status(400).json({ error: 'Tafadhali andika au sema maelezo yako kwanza.' });
+      return;
+    }
+
+    const cleanOut = (s: unknown) =>
+      String(s || '')
+        .replace(/[*#`~]/g, '')
+        .trim();
+    const cleanId = (s: unknown) =>
+      String(s || '')
+        .trim()
+        .toLowerCase();
+
+    try {
+      if (mode === 'qa') {
+        const effectiveLang: 'sw' | 'en' =
+          language === 'sw' || language === 'en' ? language : detectSwahiliOrEnglish(prompt);
+        const tz = getTanzaniaTimeContext();
+        const firstName = leaderName.split(/\s+/).filter(Boolean)[0] || leaderName;
+        const allowedTabSet = new Set<string>(UDOSO_AI_ALLOWED_TABS);
+
+        const personaDesc =
+          voiceGender === 'female'
+            ? 'Your voice and personality: a warm, sharp, respectful Tanzanian female colleague and trusted advisor. Never use romantic terms like "mpenzi" or "dear".'
+            : 'Your voice and personality: a calm, sharp, respectful Tanzanian male colleague and trusted advisor. Never use romantic terms like "mpenzi" or "dear".';
+
+        const langRule =
+          effectiveLang === 'en'
+            ? 'MANDATORY LANGUAGE RULE: The leader wrote in English. Reply 100% in fluent, clear, natural ENGLISH ONLY (even when mentioning portal tabs, keep your sentences in English). Do NOT reply in Kiswahili!'
+            : 'MANDATORY LANGUAGE RULE: Kiongozi ameuliza kwa Kiswahili. Jibu 100% kwa KISWAHILI fasaha cha Tanzania na cha kirafiki pekee. Usijibu kwa Kiingereza.';
+
+        const timeRule = `LIVE TANZANIA TIME (EAT / Africa/Dar_es_Salaam): ${tz.weekdaySw} (${tz.weekdayEn}) ${tz.dateFormatted}, ${tz.time24} EAT (${tz.spokenTimeSw}). Correct greeting right now: "${effectiveLang === 'en' ? `${tz.greetingEn} ${firstName}` : `${tz.greetingSw} ${firstName}`}". Always address the leader by name (${firstName}) and use this exact time greeting when greeting.`;
+
+        const actionInstruction = [
+          'REAL ACTION EXECUTION & ANTI-HALLUCINATION RULE (USE THESE EXACT JSON FIELDS):',
+          '- Set actionType="create_poster" whenever the user asks to create/prepare/make a poster (bango, poster, kadi, holiday/Christmas/New Year poster, birthday/congratulations/appreciation card). Also populate posterMode ("holiday" or "congrats"), occasionType ("birthday", "congratulations", "appreciation"), recipientName, recipientRole, headline, message, and optional holidayThemeId ("midnight_gold", "emerald_gold", "burgundy_gold").',
+          '- Set actionType="create_announcement" whenever the user asks to write/prepare an official announcement (tangazo) or official letter (barua). Also populate docType ("tangazo" or "barua"), docTitle, and docParagraphs (3 to 5 crisp formal paragraphs).',
+          '- Set actionType="create_report" whenever the user asks to write/log/prepare a daily report (ripoti ya kila siku / tukio). Also populate reportTukio, reportUtekelezaji, and reportHatua (from the 19 approved statuses).',
+          '- Set actionType="open_profile" if they ask to open their profile/photo/signature.',
+          '- Set actionType="navigate" with suggestedTab whenever you answer about or direct them to a specific portal page.',
+          '- Otherwise set actionType="none".',
+          '- NEVER say you prepared/created a poster, announcement, letter, or report unless you actually set the matching actionType and fields!',
+        ].join('\n');
+
+        const dignityAndClarifyRule = [
+          'EXECUTIVE DIGNITY & RESPECT RULE (NON-NEGOTIABLE):',
+          '- ALWAYS write in dignified, inspiring, firm-yet-respectful university executive language. Even for urgent or mandatory notices ("ushiriki ni wa lazima"), NEVER use insulting, scolding, mocking, humiliating, aggressive, or threatening language ("kashfa", "kejeli", "dharau", "vitisho"). Frame firmness respectfully and persuasively.',
+          'SMART CLARIFICATION RULE (AVOID ERRORS):',
+          '- If the message is unclear, ambiguous, cut off, or missing critical details needed to create an accurate poster/announcement/letter/report (e.g., no recipient name/occasion, no announcement topic/date/venue, or vague report event/status), set needsClarification=true, actionType="none", and write ONE short, polite clarifying question in answer and clarificationQuestion instead of guessing or inventing details!',
+        ].join('\n');
+
+        const systemInstruction = [
+          langRule,
+          'You are the ultra-fast official AI Companion & Action Agent for the UDOSO-CNMS Portal (University of Dodoma).',
+          personaDesc,
+          timeRule,
+          dignityAndClarifyRule,
+          `Speaking with: ${leaderName} (${leaderTitle}), Office: ${officeName}. Active tab: ${activeTab}.`,
+          actionInstruction,
+          UDOSO_AI_SYSTEM_FACTS,
+          adminRules ? `\nEXTRA RULES TRAINED BY EXECUTIVE SECRETARY GENERAL:\n${adminRules}` : '',
+          'RESPONSE STYLE: Ultra-fast, crisp, warm, dignified spoken prose (zero markdown symbols like *, #, bullets). Keep answer 1 to 3 short sentences and include 0 to 3 short actionable steps ONLY when explaining a system workflow.',
+          langRule,
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const inputText = conversationHistory
+          ? `Recent conversation:\n${conversationHistory}\n\nNew message from ${leaderName}: ${prompt}`
+          : `Message from ${leaderName}: ${prompt}`;
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: inputText,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 520 },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                answer: { type: 'string' },
+                needsClarification: { type: 'boolean' },
+                clarificationQuestion: { type: 'string' },
+                steps: {
+                  type: 'array',
+                  items: { type: 'string' },
+                },
+                suggestedTab: { type: 'string' },
+                suggestedTabLabel: { type: 'string' },
+                actionType: {
+                  type: 'string',
+                  enum: [
+                    'none',
+                    'navigate',
+                    'create_poster',
+                    'create_announcement',
+                    'create_report',
+                    'open_profile',
+                  ],
+                },
+                posterMode: { type: 'string' },
+                occasionType: { type: 'string' },
+                recipientName: { type: 'string' },
+                recipientRole: { type: 'string' },
+                headline: { type: 'string' },
+                message: { type: 'string' },
+                holidayThemeId: { type: 'string' },
+                docType: { type: 'string' },
+                docTitle: { type: 'string' },
+                docParagraphs: { type: 'array', items: { type: 'string' } },
+                reportTukio: { type: 'string' },
+                reportUtekelezaji: { type: 'string' },
+                reportHatua: { type: 'string' },
+              },
+              required: [
+                'answer',
+                'needsClarification',
+                'steps',
+                'suggestedTab',
+                'suggestedTabLabel',
+                'actionType',
+              ],
+            },
+          },
+        });
+
+        const parsed = JSON.parse(interaction.output_text || '{}') as Record<string, unknown>;
+        const tabRaw = cleanId(parsed.suggestedTab);
+        const suggestedTab = allowedTabSet.has(tabRaw) ? (tabRaw as UdosoAiTabId) : undefined;
+        const suggestedTabLabel = cleanOut(parsed.suggestedTabLabel) || undefined;
+
+        const actType = cleanId(parsed.actionType).replace(/[\s-]+/g, '_');
+        const isUnsetAction = !actType || actType === 'none';
+        const promptLower = prompt.toLowerCase();
+        const looksLikePosterRequest =
+          /andaa|tengeneza|niandalie|nitengenezee|create|make|prepare|draft/.test(promptLower) &&
+          /bango|poster|kadi|krismasi|christmas|mwaka mpya|new year|birthday|pongezi/.test(
+            promptLower,
+          );
+        const looksLikeDocRequest =
+          /andaa|tengeneza|niandalie|andika|create|make|prepare|draft|write/.test(promptLower) &&
+          /tangazo|barua|letter|announcement|notice/.test(promptLower);
+        const looksLikeReportRequest =
+          /andaa|andika|rekodi|jaza|niandalie|write|log|prepare|draft/.test(promptLower) &&
+          /ripoti|report|tukio/.test(promptLower);
+
+        let validatedAction: UdosoAiAction | undefined;
+
+        if (actType === 'create_poster' || (isUnsetAction && looksLikePosterRequest)) {
+          const isHoliday =
+            cleanId(parsed.posterMode) === 'holiday' ||
+            /krismasi|christmas|mwaka mpya|new year|sikukuu|holiday/.test(promptLower);
+          const occRaw = cleanId(parsed.occasionType);
+          const occasionType: 'birthday' | 'congratulations' | 'appreciation' =
+            occRaw === 'birthday' || /birthday|kuzaliwa/.test(promptLower)
+              ? 'birthday'
+              : occRaw === 'appreciation' || /shukrani|appreciation/.test(promptLower)
+                ? 'appreciation'
+                : 'congratulations';
+          const themeRaw = cleanId(parsed.holidayThemeId);
+          const holidayThemeId =
+            themeRaw === 'emerald_gold' || themeRaw === 'burgundy_gold' || themeRaw === 'midnight_gold'
+              ? themeRaw
+              : undefined;
+          validatedAction = {
+            type: 'create_poster',
+            tab: 'congrats',
+            label: suggestedTabLabel || 'Poster & Pongezi',
+            posterMode: isHoliday ? 'holiday' : 'congrats',
+            occasionType,
+            recipientName: cleanOut(parsed.recipientName) || undefined,
+            recipientRole: cleanOut(parsed.recipientRole) || undefined,
+            headline:
+              cleanOut(parsed.headline) ||
+              (isHoliday
+                ? undefined
+                : occasionType === 'birthday'
+                  ? 'HERI YA KUZALIWA!'
+                  : occasionType === 'appreciation'
+                    ? 'SHUKRANI & HESHIMA!'
+                    : 'PONGEZI ZA DHATI!'),
+            message: cleanOut(parsed.message) || cleanOut(parsed.answer) || undefined,
+            holidayThemeId,
+          };
+        } else if (
+          actType === 'create_announcement' ||
+          (isUnsetAction && looksLikeDocRequest)
+        ) {
+          const dType =
+            cleanId(parsed.docType) === 'barua' || /barua|letter/.test(promptLower)
+              ? 'barua'
+              : 'tangazo';
+          const paragraphs = Array.isArray(parsed.docParagraphs)
+            ? parsed.docParagraphs.slice(0, 8).map((p) => cleanOut(p)).filter(Boolean)
+            : [];
+          const docTitle =
+            cleanOut(parsed.docTitle) || (dType === 'barua' ? 'YAH: BARUA RASMI' : 'TANGAZO RASMI');
+          if (paragraphs.length === 0 && cleanOut(parsed.answer)) {
+            paragraphs.push(cleanOut(parsed.answer));
+          }
+          if (docTitle && paragraphs.length > 0) {
+            validatedAction = {
+              type: 'create_announcement',
+              tab: 'announcement_studio',
+              label: suggestedTabLabel || 'Studio ya Tangazo',
+              docType: dType,
+              title: docTitle,
+              paragraphs,
+            };
+          }
+        } else if (
+          actType === 'create_report' ||
+          (isUnsetAction && looksLikeReportRequest)
+        ) {
+          const tukio = cleanOut(parsed.reportTukio) || prompt.slice(0, 120);
+          const utekelezaji = cleanOut(parsed.reportUtekelezaji) || prompt;
+          if (tukio && utekelezaji) {
+            validatedAction = {
+              type: 'create_report',
+              tab: 'reports',
+              label: suggestedTabLabel || 'Ripoti za Kila Siku',
+              tukio,
+              utekelezaji,
+              hatua: cleanOut(parsed.reportHatua) || 'Kwa Taarifa.',
+              rawDescription: prompt,
+            };
+          }
+        } else if (actType === 'open_profile') {
+          validatedAction = { type: 'open_profile' };
+        } else if (actType === 'navigate' && suggestedTab) {
+          validatedAction = {
+            type: 'navigate',
+            tab: suggestedTab,
+            label: suggestedTabLabel,
+          };
+        }
+
+        const needsClarification = Boolean(parsed.needsClarification);
+        const clarificationQuestion = cleanOut(parsed.clarificationQuestion) || '';
+        const shouldSuppressAction = needsClarification && Boolean(clarificationQuestion);
+
+        res.json({
+          answer: cleanOut(parsed.answer),
+          needsClarification: shouldSuppressAction,
+          clarificationQuestion: shouldSuppressAction ? clarificationQuestion : undefined,
+          steps: shouldSuppressAction
+            ? []
+            : Array.isArray(parsed.steps)
+              ? parsed.steps.slice(0, 5).map((s) => cleanOut(s)).filter(Boolean)
+              : [],
+          suggestedTab: shouldSuppressAction ? undefined : validatedAction?.tab || suggestedTab,
+          suggestedTabLabel: shouldSuppressAction ? undefined : suggestedTabLabel,
+          action: shouldSuppressAction ? undefined : validatedAction,
+        });
+        return;
+      }
+
+      if (mode === 'report') {
+        const systemInstruction = [
+          'Wewe ni Msaidizi wa AI wa haraka sana wa kuandaa ripoti za kila siku za UDOSO-CNMS kwa Kiswahili rasmi, chenye heshima na staha.',
+          `Ofisi: ${officeName} | Kiongozi: ${leaderName} (${leaderTitle}) | Tarehe: ${dateLabel || 'Leo'}.`,
+          'Andika vipengele vitatu pekee: TUKIO (kichwa kifupi rasmi), UTEKELEZAJI (maelezo sahihi ya kilichofanyika bila kuongeza uongo, majina au namba zisizotajwa), na HATUA (moja ya misamiati rasmi ya kiutawala).',
+          `Misamiati rasmi ya HATUA: ${APPROVED_HATUA_STATUSES.join(', ')}.`,
+          'Ikiwa maelezo hayatoshi au hadhi ya HATUA haijulikani bila kubahatisha, weka clarificationQuestion yenye swali MOJA fupi na la heshima la ufafanuzi; vinginevyo acha clarificationQuestion tupu.',
+          'KAMWE usitumie lugha ya kashfa, kejeli au dharau.',
+          adminRules ? `\nMIONGOZO YA KATIBU MKUU MTENDAJI:\n${adminRules}` : '',
+          'Usiweke alama za markdown (*, #). Usibuni takwimu au tarehe.',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: `Maelezo ya kiongozi kuhusu tukio:\n${prompt}`,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 480 },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                tukio: { type: 'string' },
+                utekelezaji: { type: 'string' },
+                hatuaStatus: { type: 'string' },
+                hatua: { type: 'string' },
+                clarificationQuestion: { type: 'string' },
+              },
+              required: ['tukio', 'utekelezaji', 'hatuaStatus', 'hatua', 'clarificationQuestion'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse(interaction.output_text || '{}') as Record<string, unknown>;
+        const statusUpper = cleanOut(parsed.hatuaStatus).toUpperCase();
+        const normalizedStatus = APPROVED_HATUA_STATUSES.includes(
+          statusUpper as (typeof APPROVED_HATUA_STATUSES)[number],
+        )
+          ? statusUpper
+          : 'KWA TAARIFA';
+        res.json({
+          tukio: cleanOut(parsed.tukio),
+          utekelezaji: cleanOut(parsed.utekelezaji),
+          hatuaStatus: normalizedStatus,
+          hatua: cleanOut(parsed.hatua) || normalizedStatus,
+          clarificationQuestion: cleanOut(parsed.clarificationQuestion),
+        });
+        return;
+      }
+
+      // mode === 'announcement' (tangazo or barua)
+      const systemInstruction = [
+        `Wewe ni Msaidizi wa AI wa haraka sana wa kuandaa ${docType === 'barua' ? 'BARUA RASMI' : 'TANGAZO RASMI'} la UDOSO-CNMS (Chuo Kikuu cha Dodoma).`,
+        `Ofisi: ${officeName} | Kiongozi: ${leaderName} (${leaderTitle}).`,
+        'SHERIA YA LUGHA YA KIOFISI NA HESHIMA (LAZIMA): Tumia Kiswahili fasaha, cha kiofisi, chenye kuvutia, heshima na utu hata kama tangazo ni la lazima, la dharura au la kutoa maelekezo makali (mfano: tumia "Tunahimiza na kusisitiza kwa heshima...", "Ushiriki wa kila mhusika ni muhimu na wa lazima kwa ustawi wa jumuiya yetu..."). KAMWE usitumie lugha ya kashfa, kejeli, dharau, matusi au vitisho.',
+        'Ikiwa maelezo muhimu (kama tarehe, muda, ukumbi au walengwa) hayajatajwa, usiyabuni — acha nafasi mfano [Tarehe] / [Ukumbi] na weka swali MOJA fupi la ufafanuzi kwenye clarificationQuestion.',
+        adminRules ? `\nMIONGOZO NA TEMPLATES ZA KATIBU MKUU MTENDAJI:\n${adminRules}` : '',
+        'Andika kwa mpangilio mzuri wa aya 3 hadi 5 fupi. Usiweke alama za markdown.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: `Maelekezo ya kuandaa ${docType === 'barua' ? 'barua rasmi' : 'tangazo rasmi'}:\n${prompt}`,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'minimal', max_output_tokens: 650 },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              paragraphs: { type: 'array', items: { type: 'string' } },
+              clarificationQuestion: { type: 'string' },
+            },
+            required: ['title', 'paragraphs', 'clarificationQuestion'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(interaction.output_text || '{}') as Record<string, unknown>;
+      res.json({
+        title: cleanOut(parsed.title),
+        paragraphs: Array.isArray(parsed.paragraphs)
+          ? parsed.paragraphs.slice(0, 8).map((p) => cleanOut(p)).filter(Boolean)
+          : [],
+        clarificationQuestion: cleanOut(parsed.clarificationQuestion) || undefined,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Hitilafu ya Msaidizi wa AI.';
+      const status =
+        msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
+          ? 429
+          : msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY')
+            ? 403
+            : 502;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  // Short audio transcription endpoint for voice dictation into AI Assistant / Reports
+  app.post('/api/ai/transcribe', async (req, res) => {
+    if (!hasConfiguredGeminiKey()) {
+      res.status(503).json({ error: 'Huduma ya kutambua sauti haijaunganishwa.' });
+      return;
+    }
+
+    const audioBase64 =
+      typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
+    const mimeTypeRaw =
+      typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : 'audio/webm';
+    const mimeType = mimeTypeRaw.split(';')[0] || 'audio/webm';
+
+    if (!audioBase64 || audioBase64.length < 300) {
+      res.status(400).json({ error: 'Sauti haijasikika vizuri. Tafadhali jaribu tena.' });
+      return;
+    }
+
+    try {
+      const langHint = req.body?.language === 'en'
+        ? 'Transcribe accurately in English ONLY (if Swahili appears, keep exact spoken words).'
+        : req.body?.language === 'sw'
+          ? 'Transcribe accurately in Kiswahili ONLY (if English words are used, keep exact spoken words).'
+          : 'Transcribe exact spoken words accurately in Kiswahili or English ONLY. Output ONLY the transcript text with no commentary.';
+
+      const trRes = await ttsAi.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: audioBase64,
+              },
+            },
+            {
+              text: langHint,
+            },
+          ],
+        },
+      });
+      res.json({ text: (trRes.text || '').trim() });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Imeshindwa kutafsiri sauti.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
   const rooms = new Map<string, AudioRoom>();
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 64 * 1024,
   });
 
+  const aiLiveWss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 256 * 1024,
+  });
+
   server.on('upgrade', (request, socket, head) => {
     const reqUrl = new URL(request.url || '/', 'http://localhost');
+    if (reqUrl.pathname === '/ws/ai-live') {
+      aiLiveWss.handleUpgrade(request, socket, head, (ws) => {
+        aiLiveWss.emit('connection', ws, reqUrl);
+      });
+      return;
+    }
+
     if (reqUrl.pathname !== '/ws/live-audio') {
       return;
     }
@@ -1024,6 +1496,378 @@ async function startServer(): Promise<void> {
 
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, { meetingId, role, viewerId, epochNum });
+    });
+  });
+
+  // Real-time bidirectional AI Voice Call powered by gemini-4-live (Kiswahili & English)
+  aiLiveWss.on('connection', async (clientWs: WebSocket, reqUrl: URL) => {
+    const safeSend = (payload: Record<string, unknown>) => {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        try {
+          clientWs.send(JSON.stringify(payload));
+        } catch {
+          // ignore closed socket
+        }
+      }
+    };
+
+    if (!hasConfiguredGeminiKey()) {
+      safeSend({ type: 'error', message: 'Huduma ya mazungumzo ya live haijaunganishwa na seva.' });
+      clientWs.close();
+      return;
+    }
+
+    const voiceRaw = (reqUrl.searchParams.get('voice') || 'Charon').trim();
+    const voiceName = voiceRaw === 'Kore' ? 'Kore' : 'Charon';
+    const voiceGender: 'female' | 'male' = voiceName === 'Kore' ? 'female' : 'male';
+    const langRaw = (reqUrl.searchParams.get('lang') || 'auto').trim();
+    const language: AiLanguageMode = langRaw === 'sw' || langRaw === 'en' ? langRaw : 'auto';
+    const leaderName = (reqUrl.searchParams.get('leaderName') || 'Kiongozi').trim().slice(0, 100);
+    const leaderTitle = (reqUrl.searchParams.get('leaderTitle') || 'Leader').trim().slice(0, 120);
+    const officeName = (reqUrl.searchParams.get('officeName') || 'UDOSO-CNMS').trim().slice(0, 140);
+    const activeTab = (reqUrl.searchParams.get('activeTab') || 'overview').trim().slice(0, 60);
+
+    const firstName = leaderName.split(/\s+/).filter(Boolean)[0] || leaderName;
+    let adminRules = '';
+    let liveSession: Awaited<ReturnType<typeof ttsAi.live.connect>> | null = null;
+    let closedByClient = false;
+
+    const closeAll = () => {
+      closedByClient = true;
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch {
+          // ignore
+        }
+        liveSession = null;
+      }
+    };
+
+    clientWs.on('close', closeAll);
+    clientWs.on('error', closeAll);
+
+    try {
+      const systemInstruction = buildLiveVoiceSystemInstruction({
+        voiceGender,
+        language,
+        leaderName,
+        leaderTitle,
+        officeName,
+        activeTab,
+        adminRules,
+      });
+
+      const allowedTabSet = new Set<string>(UDOSO_AI_ALLOWED_TABS);
+      const sanitizeArg = (v: unknown) =>
+        String(v || '')
+          .replace(/[*#`~]/g, '')
+          .trim();
+      const sanitizeId = (v: unknown) =>
+        String(v || '')
+          .trim()
+          .toLowerCase();
+
+      const liveToolDeclarations: FunctionDeclaration[] = [
+        {
+          name: 'navigate_to_page',
+          description:
+            'Navigate the UDOSO-CNMS portal straight to a specific page so the leader can view it live while you explain.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              tab: {
+                type: Type.STRING,
+                description:
+                  'One of: overview, reports, announcement_studio, congrats, meetings, directives, performance, door_plaque, feedback, student_lists, admin, ai_training, watumishi_kit, research',
+              },
+              label: {
+                type: Type.STRING,
+                description: 'Short label for the opened page.',
+              },
+            },
+            required: ['tab'],
+          },
+        },
+        {
+          name: 'create_poster',
+          description:
+            'ACTUALLY open Poster & Pongezi Studio and fill in a real Holiday Poster (Krismasi & Mwaka Mpya) OR a Birthday / Congratulations / Appreciation Poster right on the leader screen.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              posterMode: {
+                type: Type.STRING,
+                description: '"holiday" for Krismasi & Mwaka Mpya poster, or "congrats" for Birthday/Congratulations/Appreciation card.',
+              },
+              occasionType: {
+                type: Type.STRING,
+                description: 'For congrats mode: "birthday", "congratulations", or "appreciation".',
+              },
+              recipientName: { type: Type.STRING, description: 'Full name of person being celebrated.' },
+              recipientRole: { type: Type.STRING, description: 'Role/class/office of the person.' },
+              headline: { type: Type.STRING, description: 'Poster main headline.' },
+              message: { type: Type.STRING, description: 'Warm, professional poster message.' },
+              holidayThemeId: {
+                type: Type.STRING,
+                description: 'For holiday mode: "midnight_gold", "emerald_gold", or "burgundy_gold".',
+              },
+            },
+            required: ['posterMode'],
+          },
+        },
+        {
+          name: 'create_official_document',
+          description:
+            'ACTUALLY open Studio ya Tangazo and fill in a real Official Announcement (tangazo) or Official Letter (barua) with UDOM/UDOSO formatting, signature, stamp, and QR ready.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              docType: { type: Type.STRING, description: '"tangazo" or "barua".' },
+              title: { type: Type.STRING, description: 'Official heading/subject.' },
+              paragraphs: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3 to 5 crisp formal body paragraphs in Kiswahili (or English if requested).',
+              },
+            },
+            required: ['docType', 'title', 'paragraphs'],
+          },
+        },
+        {
+          name: 'create_daily_report',
+          description:
+            'ACTUALLY open Ripoti za Kila Siku and fill in the real daily report form (TUKIO, UTEKELEZAJI, HATUA) ready for the leader to save.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              tukio: { type: Type.STRING, description: 'Concise formal Kiswahili event title.' },
+              utekelezaji: { type: Type.STRING, description: 'Detailed formal Kiswahili execution summary.' },
+              hatua: { type: Type.STRING, description: 'Approved status label e.g. Kwa Taarifa, Utekelezaji Unaendelea, Imekamilika.' },
+              rawDescription: { type: Type.STRING, description: 'Short summary of what the leader said.' },
+            },
+            required: ['tukio', 'utekelezaji', 'hatua'],
+          },
+        },
+        {
+          name: 'open_profile_modal',
+          description:
+            'ACTUALLY open the Profile modal so the leader can upload their photo, signature, or update phone details.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {},
+          },
+        },
+      ];
+
+      liveSession = await ttsAi.live.connect({
+        model: 'gemini-4-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+          },
+          tools: [{ functionDeclarations: liveToolDeclarations }],
+          systemInstruction,
+        },
+        callbacks: {
+          onopen: () => {
+            safeSend({ type: 'ready', voiceName, language });
+          },
+          onmessage: (message) => {
+            // Execute real Gemini Live tool calls directly in the user's browser!
+            const calls = message.toolCall?.functionCalls || [];
+            if (calls.length > 0 && liveSession) {
+              const responses: Array<{ id?: string; name?: string; response: Record<string, unknown> }> = [];
+              for (const call of calls) {
+                const args = (call.args || {}) as Record<string, unknown>;
+                let action: UdosoAiAction | null = null;
+                let resultMsg = 'Action could not be mapped.';
+
+                if (call.name === 'navigate_to_page') {
+                  const tRaw = sanitizeId(args.tab);
+                  if (allowedTabSet.has(tRaw)) {
+                    action = {
+                      type: 'navigate',
+                      tab: tRaw as UdosoAiTabId,
+                      label: sanitizeArg(args.label) || undefined,
+                    };
+                    resultMsg = `DONE: Portal navigated immediately to page "${tRaw}". Briefly tell the leader it is now open on screen and explain it clearly.`;
+                  } else {
+                    resultMsg = `Invalid tab "${tRaw}". Allowed tabs: ${UDOSO_AI_ALLOWED_TABS.join(', ')}.`;
+                  }
+                } else if (call.name === 'create_poster') {
+                  const posterMode = sanitizeId(args.posterMode) === 'holiday' ? 'holiday' : 'congrats';
+                  const occRaw = sanitizeId(args.occasionType);
+                  const occasionType: 'birthday' | 'congratulations' | 'appreciation' =
+                    occRaw === 'birthday' || occRaw === 'appreciation' ? occRaw : 'congratulations';
+                  const themeRaw = sanitizeId(args.holidayThemeId);
+                  const holidayThemeId =
+                    themeRaw === 'emerald_gold' || themeRaw === 'burgundy_gold' || themeRaw === 'midnight_gold'
+                      ? themeRaw
+                      : undefined;
+                  action = {
+                    type: 'create_poster',
+                    tab: 'congrats',
+                    posterMode,
+                    occasionType,
+                    recipientName: sanitizeArg(args.recipientName) || undefined,
+                    recipientRole: sanitizeArg(args.recipientRole) || undefined,
+                    headline: sanitizeArg(args.headline) || undefined,
+                    message: sanitizeArg(args.message) || undefined,
+                    holidayThemeId,
+                  };
+                  resultMsg = `DONE: Poster & Pongezi studio is now OPEN on the leader's screen with the ${posterMode} poster filled in live. Tell them briefly it is ready on screen to review, add a photo if desired, save, or download.`;
+                } else if (call.name === 'create_official_document') {
+                  const docType = sanitizeArg(args.docType) === 'barua' ? 'barua' : 'tangazo';
+                  const title = sanitizeArg(args.title) || (docType === 'barua' ? 'YAH: BARUA RASMI' : 'TANGAZO RASMI');
+                  const paragraphs = Array.isArray(args.paragraphs)
+                    ? args.paragraphs.slice(0, 8).map((p) => sanitizeArg(p)).filter(Boolean)
+                    : [];
+                  if (paragraphs.length === 0) paragraphs.push(title);
+                  action = {
+                    type: 'create_announcement',
+                    tab: 'announcement_studio',
+                    docType,
+                    title,
+                    paragraphs,
+                  };
+                  resultMsg = `DONE: Studio ya Tangazo is now OPEN on the leader's screen with the ${docType} "${title}" loaded into the A4 editor. Tell them briefly it is ready to review, save, or export as PNG/PDF/Word.`;
+                } else if (call.name === 'create_daily_report') {
+                  action = {
+                    type: 'create_report',
+                    tab: 'reports',
+                    tukio: sanitizeArg(args.tukio) || 'Tukio la Siku',
+                    utekelezaji: sanitizeArg(args.utekelezaji) || sanitizeArg(args.tukio) || '',
+                    hatua: sanitizeArg(args.hatua) || 'Kwa Taarifa.',
+                    rawDescription: sanitizeArg(args.rawDescription) || '',
+                  };
+                  resultMsg = `DONE: Ripoti za Kila Siku is now OPEN on the leader's screen with TUKIO, UTEKELEZAJI, and HATUA prefilled in the form. Tell them briefly to review and click Save.`;
+                } else if (call.name === 'open_profile_modal') {
+                  action = { type: 'open_profile' };
+                  resultMsg = 'DONE: Profile modal is now OPEN on screen so the leader can upload their photo, signature, or update phone details.';
+                }
+
+                if (action) {
+                  safeSend({ type: 'action', action });
+                }
+                responses.push({
+                  id: call.id,
+                  name: call.name,
+                  response: { status: action ? 'ok' : 'error', result: resultMsg },
+                });
+              }
+
+              try {
+                liveSession.sendToolResponse({ functionResponses: responses });
+              } catch {
+                // ignore transient socket error
+              }
+            }
+
+            const content = message.serverContent;
+            if (content?.inputTranscription?.text) {
+              safeSend({ type: 'inputTranscript', text: content.inputTranscription.text });
+            }
+            if (content?.outputTranscription?.text) {
+              safeSend({ type: 'outputTranscript', text: content.outputTranscription.text });
+            }
+            for (const part of content?.modelTurn?.parts ?? []) {
+              if (part.inlineData?.data) {
+                safeSend({ type: 'audio', data: part.inlineData.data });
+              }
+            }
+            if (content?.interrupted) {
+              safeSend({ type: 'interrupted' });
+            }
+            if (content?.turnComplete) {
+              safeSend({ type: 'turnComplete' });
+            }
+          },
+          onerror: (err) => {
+            safeSend({
+              type: 'error',
+              message: err instanceof Error ? err.message : 'Hitilafu kwenye mazungumzo ya live.',
+            });
+          },
+          onclose: () => {
+            if (!closedByClient) {
+              safeSend({ type: 'closed' });
+              if (clientWs.readyState === WebSocket.OPEN) {
+                clientWs.close();
+              }
+            }
+          },
+        },
+      });
+
+      safeSend({ type: 'ready', voiceName, language });
+
+      const tz = getTanzaniaTimeContext();
+      const greetText =
+        language === 'en'
+          ? `Greet ${firstName} using the exact live Tanzania time greeting "${tz.greetingEn} ${firstName}" (it is ${tz.time24} in Tanzania right now), warmly and respectfully in one very short English sentence as a trusted UDOSO-CNMS teammate (never use romantic words), and ask what page to open or what to prepare right now.`
+          : `Msalimie ${firstName} ukitumia salamu sahihi ya muda wa Tanzania "${tz.greetingSw} ${firstName}" (sasa Tanzania ni ${tz.spokenTimeSw}), kwa heshima na uchangamfu kama rafiki wa kazi wa UDOSO-CNMS kwa sentensi moja fupi tu ya Kiswahili (usitumie neno mpenzi), na umuulize ungependa nikuandalie au nikufungulie nini sasa.`;
+
+      liveSession.sendClientContent({
+        turns: [{ role: 'user', parts: [{ text: greetText }] }],
+        turnComplete: true,
+      });
+    } catch (err: unknown) {
+      safeSend({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Imeshindwa kuanzisha mazungumzo ya live kwa sasa.',
+      });
+      clientWs.close();
+      return;
+    }
+
+    clientWs.on('message', (data) => {
+      if (!liveSession || closedByClient) return;
+      try {
+        const msg = JSON.parse(data.toString()) as {
+          type?: string;
+          audio?: string;
+          text?: string;
+          adminRules?: string;
+          activeTab?: string;
+        };
+        if (msg.type === 'audio' && typeof msg.audio === 'string' && msg.audio.length > 0) {
+          liveSession.sendRealtimeInput({
+            audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
+          });
+        } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
+          liveSession.sendClientContent({
+            turns: [{ role: 'user', parts: [{ text: msg.text.trim().slice(0, 1200) }] }],
+            turnComplete: true,
+          });
+        } else if (msg.type === 'context') {
+          if (typeof msg.adminRules === 'string') {
+            adminRules = msg.adminRules.trim().slice(0, 3500);
+          }
+          const nextTab = typeof msg.activeTab === 'string' ? msg.activeTab.trim().slice(0, 60) : activeTab;
+          const updatedInstruction = buildLiveVoiceSystemInstruction({
+            voiceGender,
+            language,
+            leaderName,
+            leaderTitle,
+            officeName,
+            activeTab: nextTab,
+            adminRules,
+          });
+          liveSession.sendContextUpdate({ systemInstruction: updatedInstruction });
+        } else if (msg.type === 'ping') {
+          safeSend({ type: 'pong' });
+        }
+      } catch {
+        // ignore malformed client frame
+      }
     });
   });
 

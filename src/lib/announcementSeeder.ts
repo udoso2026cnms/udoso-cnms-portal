@@ -12,6 +12,10 @@ import {
   INITIAL_WATUMISHI_MEETING_NOTICE,
   WATUMISHI_MEETING_NOTICE_ID,
 } from '../data/initialWatumishiMeetingNotice';
+import {
+  INITIAL_WATUMISHI_MEETING_GUIDE,
+  WATUMISHI_GUIDE_DOC_ID,
+} from '../data/watumishiMeetingKit';
 import { db } from './firebase';
 import { serializeBlocksForFirestore } from './richDocUtils';
 
@@ -191,7 +195,7 @@ export async function seedWatumishiMeetingNoticeForAdmin(params: {
       const snap = await getDoc(ref).catch(() => null);
       if (snap?.exists() && !params.forceOverwrite) {
         const raw = JSON.stringify(snap.data() || {});
-        if (raw.includes('kulipa moja kwa moja kwenda Ofisi ya Gavana')) {
+        if (raw.includes('05/01/2027') && raw.includes('0774303194')) {
           return { ok: true, seeded: false };
         }
       }
@@ -235,4 +239,70 @@ export async function seedWatumishiMeetingNoticeForAdmin(params: {
 
   return promise;
 }
+
+let wtmGuideInFlightPromise: Promise<SeedRecommendationResult> | null = null;
+
+/**
+ * Idempotently seeds the private Chairperson talking points & financial briefing
+ * strictly inside the Katibu Mkuu Mtendaji (Admin) account (`allowedEmails: [BOOTSTRAP_ADMIN_EMAIL]`).
+ */
+export async function seedWatumishiMeetingGuideForAdmin(params: {
+  adminUid: string;
+  adminEmail: string;
+  forceOverwrite?: boolean;
+}): Promise<SeedRecommendationResult> {
+  if (wtmGuideInFlightPromise && !params.forceOverwrite) {
+    return wtmGuideInFlightPromise;
+  }
+
+  const run = async (): Promise<SeedRecommendationResult> => {
+    const cleanEmail = (params.adminEmail || BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase();
+    const ref = doc(db, 'officialAnnouncements', WATUMISHI_GUIDE_DOC_ID);
+
+    try {
+      const snap = await getDoc(ref).catch(() => null);
+      if (snap?.exists() && !params.forceOverwrite) {
+        return { ok: true, seeded: false };
+      }
+
+      const payload = {
+        ...INITIAL_WATUMISHI_MEETING_GUIDE,
+        themeId: INITIAL_WATUMISHI_MEETING_GUIDE.themeId,
+        blocks: serializeBlocksForFirestore(INITIAL_WATUMISHI_MEETING_GUIDE.blocks),
+        createdByUid: snap?.exists()
+          ? String(snap.data()?.createdByUid || params.adminUid)
+          : params.adminUid,
+        createdByEmail: snap?.exists()
+          ? String(snap.data()?.createdByEmail || cleanEmail)
+          : cleanEmail,
+        createdByName: snap?.exists()
+          ? String(snap.data()?.createdByName || 'Michael Fabian Jibulika')
+          : 'Michael Fabian Jibulika',
+        allowedEmails: [BOOTSTRAP_ADMIN_EMAIL],
+        createdAt: snap?.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      await setDoc(ref, payload);
+      return { ok: true, seeded: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Failed to seed watumishi meeting guide:', msg);
+      return { ok: false, seeded: false, error: msg };
+    }
+  };
+
+  const promise = run().finally(() => {
+    if (wtmGuideInFlightPromise === promise) {
+      wtmGuideInFlightPromise = null;
+    }
+  });
+
+  if (!params.forceOverwrite) {
+    wtmGuideInFlightPromise = promise;
+  }
+
+  return promise;
+}
+
 

@@ -66,79 +66,57 @@ const rawBlocks: RichDocBlock[] = [
   ),
   p([
     {
-      text: 'Ofisi ya Gavana (CNMS) inawataarifu kuwa kikao cha jana (Jumatano, 23/12/2026) sasa kitafanyika ',
+      text: 'Ofisi ya Gavana wa Ndaki ya Sayansi Asilia na Hisabati (CNMS) inapenda kuwataarifu kuwa kikao chetu kilichokuwa kimepangwa kufanyika ',
       color: BLACK,
-      fontSizePt: 10.6,
+      fontSizePt: 10.7,
     },
     {
-      text: 'leo, Alhamisi 24/12/2026, saa 1:00 usiku (7:00 PM), Ofisi ya Gavana, Block 11, Room 15.',
+      text: 'leo, Alhamisi tarehe 24/12/2026, kimeahirishwa',
       bold: true,
       color: BLACK,
-      fontSizePt: 10.6,
+      fontSizePt: 10.7,
     },
     {
-      text: ' Mabadiliko haya ni kutokana na maandalizi ya mitihani iliyokuwa ikiendelea.',
+      text: ' kutokana na watumishi wengi ambao ni wahusika kuwa wamekwenda likizo.',
       color: BLACK,
-      fontSizePt: 10.6,
+      fontSizePt: 10.7,
     },
   ]),
-  sectionTitle('AJENDA KUU ZA KIKAO'),
-  {
-    id: '',
-    type: 'ordered_list',
-    align: 'left',
-    items: [
-      [
-        {
-          text: 'Tathmini ya michango katika kufanikisha mashindano ya michezo CNMS.',
-          color: BLACK,
-          fontSizePt: 10.4,
-        },
-      ],
-      [
-        {
-          text: 'Mikakati ya kuwapokea na kuwashirikisha wanafunzi wa mwaka wa kwanza.',
-          color: BLACK,
-          fontSizePt: 10.4,
-        },
-      ],
-      [
-        {
-          text: 'Uchaguzi wa viongozi wa kusimamia na kuendeleza uhai wa umoja wetu.',
-          color: BLACK,
-          fontSizePt: 10.4,
-        },
-      ],
-    ],
-  },
-  sectionTitle('UKUMBUSHO WA MCHANGO WA MASHINDANO YA MICHEZO'),
   p([
     {
-      text: 'Kila mtumishi anahimizwa kuchangia ',
+      text: 'Hivyo basi, kikao hicho sasa kitafanyika ',
       color: BLACK,
-      fontSizePt: 10.5,
+      fontSizePt: 10.7,
+    },
+    {
+      text: 'Jumanne, tarehe 05/01/2027, saa 1:00 kamili usiku (7:00 PM), katika Ofisi ya Gavana, Block 11, Room 15.',
+      bold: true,
+      color: BLACK,
+      fontSizePt: 10.7,
+    },
+    {
+      text: ' Tunaomba radhi kwa usumbufu wowote uliojitokeza.',
+      color: BLACK,
+      fontSizePt: 10.7,
+    },
+  ]),
+  sectionTitle('UKUMBUSHO KUHUSU MCHANGO WA MASHINDANO YA MICHEZO'),
+  p([
+    {
+      text: 'Wakati tukisubiri kikao hicho, tunawaomba watumishi wote ambao bado hawajatoa michango yao kuendelea kutuchangia (',
+      color: BLACK,
+      fontSizePt: 10.6,
     },
     {
       text: 'kuanzia Tsh 10,000/= na kuendelea',
       bold: true,
       color: BLACK,
-      fontSizePt: 10.5,
+      fontSizePt: 10.6,
     },
     {
-      text: '. Kwa wanaotaka ',
+      text: ') ili kufanikisha mashindano ya michezo yanayoendelea ndani ya CNMS. Tafadhali tumia taarifa hizi:',
       color: BLACK,
-      fontSizePt: 10.5,
-    },
-    {
-      text: 'kulipa moja kwa moja kwenda Ofisi ya Gavana',
-      bold: true,
-      color: BLACK,
-      fontSizePt: 10.5,
-    },
-    {
-      text: ', tumia taarifa hizi:',
-      color: BLACK,
-      fontSizePt: 10.5,
+      fontSizePt: 10.6,
     },
   ]),
   {
@@ -146,17 +124,52 @@ const rawBlocks: RichDocBlock[] = [
     type: 'table',
     tableHasHeader: false,
     tableRows: [
-      [cell('Mtandao', true), cell('Halotel (HaloPesa)', true)],
-      [cell('Lipa Namba', true), cell('23528254', true, 11)],
+      [
+        cell('Mtandao wa Malipo', true),
+        cell('Halotel (HaloPesa) — inalipwa pia kutoka Yas, Voda, Airtel, TTCL au Benki', false, 10),
+      ],
+      [cell('Lipa Namba (Malipo)', true), cell('23528254', true, 11.2)],
       [cell('Jina la Akaunti', true), cell('Michael Fabian Jibulika', true)],
-      [cell('Kiasi / Mitandao Mingine', true), cell('Kuanzia Tsh 10,000/= (Yas, Voda, Airtel, TTCL au Benki)')],
+      [
+        cell('Malipo ya Cash (Taslimu)', true),
+        [
+          {
+            text: 'Kwa walioko maeneo ya chuo, fikisha fedha taslimu moja kwa moja kwa ',
+            color: BLACK,
+            fontSizePt: 10,
+          },
+          {
+            text: 'Katibu Mkuu Mtendaji CNMS, Michael Fabian Jibulika.',
+            bold: true,
+            color: BLACK,
+            fontSizePt: 10,
+          },
+        ],
+      ],
+      [
+        cell('Mawasiliano (Simu / WhatsApp)', true),
+        [
+          { text: '0774303194', bold: true, color: BLACK, fontSizePt: 10.8 },
+          {
+            text: ' — kwa mawasiliano ya kawaida na WhatsApp pekee (si namba ya malipo).',
+            color: BLACK,
+            fontSizePt: 9.8,
+          },
+        ],
+      ],
     ],
   },
   p([
     {
-      text: 'Ofisi ya Gavana inasisitiza mahudhurio ya wote kwa wakati. Tunawashukuru kwa ushirikiano na mshikamano wenu katika kuijenga CNMS yetu.',
+      text: 'Tunawashukuru sana kwa ushirikiano, uelewa na moyo wenu wa kujitoa katika kuijenga CNMS yetu. Tunawatakia mapumziko mema ya likizo na tunatarajia kuwaona wote kwa wakati siku ya ',
       color: BLACK,
-      fontSizePt: 10.4,
+      fontSizePt: 10.5,
+    },
+    {
+      text: 'Jumanne, tarehe 05/01/2027.',
+      bold: true,
+      color: BLACK,
+      fontSizePt: 10.5,
     },
   ]),
   p(
@@ -165,7 +178,7 @@ const rawBlocks: RichDocBlock[] = [
         text: '“UMOJA WETU NI NGUVU YETU, NA MSHIKAMANO WETU NI MAFANIKIO YETU.”',
         bold: true,
         color: BLACK,
-        fontSizePt: 10.3,
+        fontSizePt: 10.4,
       },
     ],
     'center',
@@ -187,10 +200,10 @@ export const INITIAL_WATUMISHI_MEETING_NOTICE: Omit<
   themeId: 'gav_5',
   dateText: '24/12/2026',
   title:
-    'TAARIFA YA KIKAO CHA WATUMISHI NA UKUMBUSHO WA MCHANGO WA MICHEZO — CNMS',
+    'TAARIFA YA KUAHIRISHA KIKAO CHA WATUMISHI NA UKUMBUSHO WA MCHANGO WA MICHEZO — CNMS',
   blocks: rawBlocks.map((b, idx) => ({ ...b, id: `wtm_blk_${idx}` })),
   bodyFontFamily: 'Times New Roman',
-  bodyLineHeight: 1.32,
+  bodyLineHeight: 1.34,
   headerBarColors: [...NOTICE_HEADER_BAR_COLORS],
   headerBarHeightPx: 3,
   headerBarWidthPct: 92,

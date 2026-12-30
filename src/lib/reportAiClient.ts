@@ -115,6 +115,7 @@ export async function generateReportFieldsWithAi(params: {
   leaderName: string;
   leaderTitle: string;
   displayDate: string;
+  adminRules?: string;
   apiBaseUrl?: string;
 }): Promise<{ data?: ReportAssistantResponse; error?: string }> {
   const apiBase = resolveVoiceApiBaseUrl(params.apiBaseUrl);
@@ -125,6 +126,8 @@ export async function generateReportFieldsWithAi(params: {
     };
   }
 
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 12000);
   try {
     const res = await fetch(`${apiBase}/api/reports/ai-assist`, {
       method: 'POST',
@@ -137,7 +140,9 @@ export async function generateReportFieldsWithAi(params: {
         leaderName: params.leaderName,
         leaderTitle: params.leaderTitle,
         displayDate: params.displayDate,
+        adminRules: params.adminRules || '',
       }),
+      signal: controller.signal,
     });
 
     const payload = (await res.json().catch(() => null)) as
@@ -153,10 +158,14 @@ export async function generateReportFieldsWithAi(params: {
     }
 
     return { data: payload };
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
-      error:
-        'Hitilafu ya mtandao wakati wa kuwasiliana na seva ya AI. Hakikisha mtandao unafanya kazi au endelea kwa kujaza fomu ya kawaida.',
+      error: isAbort
+        ? 'Muda wa kusubiri AI umekwisha. Bonyeza "Tengeneza" tena (au fupisha kidogo maelezo yako).'
+        : 'Hitilafu ya mtandao wakati wa kuwasiliana na seva ya AI. Hakikisha mtandao unafanya kazi au endelea kwa kujaza fomu ya kawaida.',
     };
+  } finally {
+    window.clearTimeout(timer);
   }
 }

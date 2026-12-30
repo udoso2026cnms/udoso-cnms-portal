@@ -1169,8 +1169,8 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     const isStale =
       !existing ||
       existing.includeQr !== false ||
-      !existingRaw.includes('AJENDA KUU ZA KIKAO') ||
-      !existingRaw.includes('Jina la Akaunti');
+      !existingRaw.includes('05/01/2027') ||
+      !existingRaw.includes('0774303194');
 
     const docToLoad: OfficialAnnouncementDoc = isStale
       ? {
@@ -1191,7 +1191,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
     setCustomQrDataUrl('');
     setCustomQrCaption('');
     setFeedback(
-      'Tangazo la Kikao cha Watumishi (Leo 24/12/2026 — Ukurasa Mmoja) limefunguliwa likiwa limepangiliwa vizuri bila QR code, tayari na muhuri na sahihi!',
+      'Tangazo la Kuahirisha Kikao cha Watumishi (hadi Jumanne 05/01/2027, saa 1:00 usiku — Ukurasa Mmoja) limefunguliwa tayari na muhuri na sahihi!',
     );
 
     if (isStale && isAdmin && firebaseUser && userAccount?.emailLower) {
@@ -1491,7 +1491,7 @@ export const OfficialAnnouncementStudio: React.FC<OfficialAnnouncementStudioProp
                 onClick={openWatumishiMeetingNotice}
                 className="px-3.5 py-1.5 text-[11px] font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg whitespace-nowrap shadow-sm"
               >
-                Fungua Kikao cha Watumishi (Leo)
+                Fungua Tangazo la Kuahirisha Kikao (05/01/2027)
               </button>
             )}
             {activeDocId !== REGISTRATION_NOTICE_ID && (

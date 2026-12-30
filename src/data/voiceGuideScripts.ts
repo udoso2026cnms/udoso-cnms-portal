@@ -34,22 +34,23 @@ export interface StaticVoiceClipSpec {
 
 export type SwahiliTimeSlot = 'morning' | 'afternoon' | 'evening' | 'night';
 
+import { getTanzaniaTimeContext } from './udosoAiKnowledge';
+
 export function getSwahiliTimeGreeting(date = new Date()): {
   slot: SwahiliTimeSlot;
   greetingPhrase: string;
   periodLabel: string;
+  time24: string;
+  spokenTimeSw: string;
 } {
-  const hour = date.getHours();
-  if (hour >= 5 && hour < 12) {
-    return { slot: 'morning', greetingPhrase: 'Habari za asubuhi', periodLabel: 'Asubuhi njema' };
-  }
-  if (hour >= 12 && hour < 16) {
-    return { slot: 'afternoon', greetingPhrase: 'Habari za mchana', periodLabel: 'Mchana mwema' };
-  }
-  if (hour >= 16 && hour < 19) {
-    return { slot: 'evening', greetingPhrase: 'Habari za jioni', periodLabel: 'Jioni njema' };
-  }
-  return { slot: 'night', greetingPhrase: 'Habari za usiku', periodLabel: 'Usiku mwema' };
+  const tz = getTanzaniaTimeContext(date);
+  return {
+    slot: tz.slot,
+    greetingPhrase: tz.greetingSw,
+    periodLabel: tz.periodLabelSw,
+    time24: tz.time24,
+    spokenTimeSw: tz.spokenTimeSw,
+  };
 }
 
 const STATIC_TIME_GREETINGS: Array<{

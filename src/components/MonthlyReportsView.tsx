@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BellRing,
@@ -11,6 +11,8 @@ import {
   FileText,
   Layers,
   Lock,
+  Mic,
+  MicOff,
   Pencil,
   Plus,
   RotateCcw,
@@ -30,6 +32,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -50,6 +53,15 @@ import {
   APPROVED_HATUA_OPTIONS,
   generateReportFieldsWithAi,
 } from '../lib/reportAiClient';
+import {
+  buildCompactAiRulesSummary,
+  DEFAULT_AI_TRAINING,
+  loadAiTrainingConfig,
+  type AiTrainingFields,
+} from '../lib/aiTrainingStore';
+import { transcribeShortAudio } from '../lib/aiAssistantClient';
+import { diagnoseMicError, SimpleAudioRecorder } from '../lib/aiLiveVoiceClient';
+import { getBrowserSpeechRecognitionCtor } from '../lib/voiceGuideClient';
 import { exportOfficialDocToDocx } from '../lib/announcementDocxExport';
 import { buildGavanaContactsQrText, generateQrDataUrl } from '../lib/qrContacts';
 import { buildReminderLetterDraftData } from '../lib/reminderLetterBuilder';
@@ -85,6 +97,7 @@ import { UdomEmblem, UdosoEmblem } from './InstitutionalEmblems';
 import { LeadersGroupDispatchPanel } from './LeadersGroupDispatchPanel';
 import type { StudioPrefillDraft } from './OfficialAnnouncementStudio';
 import { OfficialHeaderBar } from './OfficialHeaderBar';
+import type { AiReportPrefillPayload } from './UdosoAiAssistant';
 
 function getCurrentMonthKey(): string {
   const now = new Date();
@@ -116,10 +129,14 @@ function formatLateDurationSw(minutes: number): string {
 
 export interface MonthlyReportsViewProps {
   onOpenAnnouncementStudio?: (prefill: StudioPrefillDraft) => void;
+  aiPrefillReport?: AiReportPrefillPayload | null;
+  onConsumeAiPrefill?: () => void;
 }
 
 export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   onOpenAnnouncementStudio,
+  aiPrefillReport,
+  onConsumeAiPrefill,
 }) => {
   const {
     firebaseUser,
@@ -162,6 +179,22 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
     hatuaStatus: string;
     hatua: string;
   } | null>(null);
+  const [aiTrainingConfig, setAiTrainingConfig] =
+    useState<AiTrainingFields>(DEFAULT_AI_TRAINING);
+  const [isDictatingAi, setIsDictatingAi] = useState<boolean>(false);
+  const reportRecorderRef = useRef<SimpleAudioRecorder | null>(null);
+
+  // Co-leader same-day duplicate prevention gate
+  const [sameDayChoice, setSameDayChoice] = useState<'pending' | 'same' | 'different'>(
+    'pending',
+  );
+
+  // Flexible cross-month date-range report filter (available to leaders & Admin)
+  const [rangeEnabled, setRangeEnabled] = useState<boolean>(false);
+  const [rangeFromDate, setRangeFromDate] = useState<string>(`${getCurrentMonthKey()}-01`);
+  const [rangeToDate, setRangeToDate] = useState<string>(getTodayIso());
+  const [rangeLogs, setRangeLogs] = useState<DailyActivityLog[]>([]);
+  const [rangeLoading, setRangeLoading] = useState<boolean>(false);
 
   // Firestore data
   const [officeLogs, setOfficeLogs] = useState<DailyActivityLog[]>([]);
@@ -390,7 +423,114 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
     return [];
   }, [leaders, effectiveOfficeId, currentOfficeSubmission]);
 
+  const sameDayLogs = useMemo(
+    () =>
+      officeLogs.filter(
+        (l) =>
+          l.dateKey === dateKey &&
+          !l.isNoActivity &&
+          l.id !== editingLog?.id,
+      ),
+    [officeLogs, dateKey, editingLog?.id],
+  );
+
+  const sameDayDuplicateBlocked = Boolean(
+    !editingLog &&
+      !isNoActivity &&
+      sameDayLogs.length > 0 &&
+      sameDayChoice !== 'different',
+  );
+
+  useEffect(() => {
+    setSameDayChoice('pending');
+  }, [dateKey, effectiveOfficeId]);
+
+  useEffect(() => {
+    let active = true;
+    loadAiTrainingConfig()
+      .then((cfg) => {
+        if (active) setAiTrainingConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!aiPrefillReport) return;
+    setActiveTab('daily');
+    setEditingLog(null);
+    setIsNoActivity(false);
+    setTukio(aiPrefillReport.tukio);
+    setUtekelezaji(aiPrefillReport.utekelezaji);
+    setHatua(aiPrefillReport.hatua || 'Kwa Taarifa.');
+    if (aiPrefillReport.rawDescription) {
+      setAiRawDescription(aiPrefillReport.rawDescription);
+    }
+    setEntryMode('manual');
+    setFeedback(
+      'Rasimu kutoka kwa Msaidizi wa AI imewekwa kwenye fomu. Hakiki kisha bofya "Ongeza Tukio Kwenye Ripoti".',
+    );
+    onConsumeAiPrefill?.();
+  }, [aiPrefillReport, onConsumeAiPrefill]);
+
+  useEffect(() => {
+    if (!rangeEnabled || !firebaseUser || !userAccount?.active || !rangeFromDate || !rangeToDate) {
+      return;
+    }
+    let active = true;
+    setRangeLoading(true);
+    const colRef = collection(db, 'activityLogs');
+    const q = isAdmin
+      ? query(colRef, where('officeId', '==', effectiveOfficeId))
+      : query(colRef, where('allowedEmails', 'array-contains', userAccount.emailLower));
+    getDocs(q)
+      .then((snap) => {
+        if (!active) return;
+        const rows = snap.docs
+          .map((d) => d.data() as DailyActivityLog)
+          .filter(
+            (l) =>
+              !l.isNoActivity &&
+              l.officeId === effectiveOfficeId &&
+              l.dateKey >= rangeFromDate &&
+              l.dateKey <= rangeToDate,
+          )
+          .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+        setRangeLogs(rows);
+      })
+      .catch(() => {
+        if (active) setRangeLogs([]);
+      })
+      .finally(() => {
+        if (active) setRangeLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    rangeEnabled,
+    rangeFromDate,
+    rangeToDate,
+    firebaseUser,
+    userAccount?.active,
+    userAccount?.emailLower,
+    isAdmin,
+    effectiveOfficeId,
+    officeLogs.length,
+  ]);
+
   const activeReportRows: ReportRow[] = useMemo(() => {
+    if (rangeEnabled) {
+      return rangeLogs.map((l, idx) => ({
+        sn: idx + 1,
+        tarehe: l.displayDate,
+        tukio: l.tukio,
+        utekelezaji: l.utekelezaji,
+        hatua: l.hatua,
+      }));
+    }
     if (
       currentOfficeSubmission?.rows &&
       currentOfficeSubmission.rows.length > 0 &&
@@ -413,7 +553,7 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
       return currentOfficeSubmission.rows;
     }
     return [];
-  }, [officeLogs, currentOfficeSubmission]);
+  }, [officeLogs, currentOfficeSubmission, rangeEnabled, rangeLogs]);
 
   const defaultSchedule = useMemo(
     () => getDefaultUniformMonthSchedule(monthKey),
@@ -755,8 +895,11 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   );
 
   const officeHeading = useMemo(() => {
+    if (rangeEnabled && rangeFromDate && rangeToDate) {
+      return `RIPOTI YA UTEKELEZAJI WA SHUGHULI ZA ${currentOffice?.name || 'SEKRETARIETI CNMS'} KUANZIA ${formatDisplayDateFromIso(rangeFromDate)} HADI ${formatDisplayDateFromIso(rangeToDate)}.`;
+    }
     return `RIPOTI YA UTEKELEZAJI WA SHUGHULI ZA ${currentOffice?.name || 'SEKRETARIETI CNMS'} KWA MWEZI ${monthLabelSw}.`;
-  }, [currentOffice?.name, monthLabelSw]);
+  }, [currentOffice?.name, monthLabelSw, rangeEnabled, rangeFromDate, rangeToDate]);
 
   const resetLogForm = () => {
     setEditingLog(null);
@@ -794,6 +937,7 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
       leaderName: userAccount.fullName,
       leaderTitle: userAccount.title,
       displayDate,
+      adminRules: buildCompactAiRulesSummary(aiTrainingConfig, 'report'),
       apiBaseUrl: branding.voiceApiBaseUrl,
     });
     setAiGenerating(false);
@@ -886,9 +1030,31 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
       return;
     }
 
+    if (sameDayDuplicateBlocked) {
+      setErrorMsg(
+        sameDayChoice === 'same'
+          ? 'Tukio hili tayari limerekodiwa na mwenzako kwenye tarehe hii — hakuna haja ya kuliandika tena.'
+          : 'Kuna tukio tayari kwenye tarehe hii kutoka kwa mwenzako. Tafadhali thibitisha kwanza kama una tukio TOFAUTI kabla ya kuhifadhi.',
+      );
+      return;
+    }
+
     if (!isNoActivity && (!tukio.trim() || !utekelezaji.trim())) {
       setErrorMsg('Tafadhali jaza Tukio na Utekelezaji, au chagua "Hakuna kilichofanyika".');
       return;
+    }
+
+    if (!isNoActivity && !editingLog && sameDayLogs.length > 0) {
+      const normalizedTitle = tukio.trim().toLowerCase().replace(/\s+/g, ' ');
+      const exactDup = sameDayLogs.some(
+        (l) => l.tukio.trim().toLowerCase().replace(/\s+/g, ' ') === normalizedTitle,
+      );
+      if (exactDup) {
+        setErrorMsg(
+          'Kichwa hiki cha TUKIO kinafanana kabisa na tukio lililokwishaandikwa na mwenzako leo. Badilisha jina kama ni tukio tofauti.',
+        );
+        return;
+      }
     }
 
     setSavingLog(true);
@@ -1146,6 +1312,94 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
     setFeedback(
       `Ratiba rasmi ya ${monthLabelSw} imewekwa kwenye fomu (Mwisho kujaza: Tarehe 24 Saa 6:00 Mchana · Kutuma Ripoti: Saa 8:00 Mchana). Bofya "Hifadhi Mipangilio" kuthibitisha.`,
     );
+  };
+
+  const handleOpenContinuousDailyPreset = () => {
+    setTrackingStartInput(`${monthKey}-01`);
+    setRecordDeadlineInput('2027-12-31T23:59');
+    setDeadlineInput('2027-12-31T23:59');
+    setForceClosedInput(false);
+    setFeedback(
+      `Hali ya Kujaza Kila Siku (Bila Kikomo) imewekwa kwa ${monthLabelSw}! Bofya "Hifadhi Tarehe & Muda" ili viongozi wote waendelee kurekodi kila siku.`,
+    );
+  };
+
+  const handleToggleAiDictation = async () => {
+    if (isDictatingAi) {
+      reportRecorderRef.current?.stop();
+      setIsDictatingAi(false);
+      return;
+    }
+
+    setAiError(null);
+    if (!reportRecorderRef.current) {
+      reportRecorderRef.current = new SimpleAudioRecorder();
+    }
+
+    const res = await reportRecorderRef.current.start({
+      maxDurationMs: 25000,
+      onStop: async (blob: Blob) => {
+        setIsDictatingAi(false);
+        if (blob.size < 400) {
+          setAiError('Hakuna sauti iliyosikika vizuri. Sema karibu na maiki kisha jaribu tena.');
+          return;
+        }
+        const text = await transcribeShortAudio({
+          audioBlob: blob,
+          language: 'auto',
+          apiBaseUrl: branding.voiceApiBaseUrl,
+        });
+        if (text) {
+          setAiRawDescription((prev) => (prev ? `${prev} ${text}` : text));
+        } else {
+          setAiError('Imeshindwa kutafsiri sauti kwa sasa. Hakikisha mtandao upo kisha jaribu tena.');
+        }
+      },
+    });
+
+    if (res.ok) {
+      setIsDictatingAi(true);
+      return;
+    }
+
+    if (res.kind !== 'unsupported') {
+      const diagnosed = diagnoseMicError(res.error, 'sw');
+      setAiError(diagnosed.message);
+      setIsDictatingAi(false);
+      return;
+    }
+
+    const SpeechRecCtor = getBrowserSpeechRecognitionCtor();
+    if (!SpeechRecCtor) {
+      setAiError(
+        'Kivinjari hiki hakina utambuzi wa sauti. Tumia kitufe cha "Msaidizi wa AI" juu ya skrini au andika maelezo yako.',
+      );
+      return;
+    }
+    setIsDictatingAi(true);
+    try {
+      const rec = new SpeechRecCtor();
+      rec.lang = 'sw-TZ';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
+        const transcript = event.results?.[0]?.[0]?.transcript?.trim() || '';
+        if (transcript) {
+          setAiRawDescription((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+        setIsDictatingAi(false);
+      };
+      rec.onerror = () => {
+        setIsDictatingAi(false);
+        setAiError('Sauti haikusikika vizuri. Sema karibu na maiki au andika maelezo yako.');
+      };
+      rec.onend = () => {
+        setIsDictatingAi(false);
+      };
+      rec.start();
+    } catch {
+      setIsDictatingAi(false);
+    }
   };
 
   const handleSaveReportSettings = async (e: React.FormEvent) => {
@@ -1988,14 +2242,24 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
                 Mabadiliko haya yanatumika kwa ofisi zote 8 kwa usawa. Yeyote atakayewasilisha baada ya muda wa kutuma ripoti atapewa onyo moja kwa moja kabla ripoti haijafika kwako.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleApplyOfficial24thSchedule}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
-            >
-              <CalendarCheck2 className="w-3.5 h-3.5" />
-              Weka Tarehe 24 (Saa 6 &amp; Saa 8)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenContinuousDailyPreset}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Fungua Kila Siku (Bila Kikomo)
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyOfficial24thSchedule}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
+              >
+                <CalendarCheck2 className="w-3.5 h-3.5" />
+                Weka Tarehe 24 (Saa 6 &amp; Saa 8)
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
@@ -2438,7 +2702,69 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
               </div>
             </label>
 
-            {!isNoActivity && (
+            {!isNoActivity && !editingLog && sameDayLogs.length > 0 && (
+              <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-extrabold text-amber-950">
+                      Tarehe hii tayari ina {sameDayLogs.length === 1 ? 'tukio 1' : `matukio ${sameDayLogs.length}`} kutoka kwa ofisi yako!
+                    </p>
+                    <p className="text-[11px] text-amber-900 mt-0.5">
+                      Soma maelezo yaliyoandikwa na mwenzako hapa chini, kisha chagua kama una tukio <strong>TOFAUTI</strong> au ni <strong>HILOHILO</strong>:
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {sameDayLogs.map((existing) => (
+                    <div
+                      key={existing.id}
+                      className="bg-white border border-amber-200 rounded-lg p-2.5 text-[11px] space-y-0.5"
+                    >
+                      <p className="font-bold text-slate-900">
+                        {existing.tukio}{' '}
+                        <span className="font-normal text-slate-500">
+                          — {existing.createdByName}
+                        </span>
+                      </p>
+                      <p className="text-slate-700">{existing.utekelezaji}</p>
+                      <p className="text-blue-800 font-semibold">Hatua: {existing.hatua}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSameDayChoice('same')}
+                    className={`flex-1 min-w-[160px] py-2 px-3 rounded-lg text-xs font-bold border transition ${
+                      sameDayChoice === 'same'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-800 border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    Ni hilohilo (Usiandike tena)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSameDayChoice('different')}
+                    className={`flex-1 min-w-[160px] py-2 px-3 rounded-lg text-xs font-bold border transition ${
+                      sameDayChoice === 'different'
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
+                    }`}
+                  >
+                    Nina tukio TOFAUTI (Fungua Fomu)
+                  </button>
+                </div>
+                {sameDayChoice === 'same' && (
+                  <p className="text-[11px] font-semibold text-emerald-900 bg-emerald-100/80 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    Safi sana! Tukio lako tayari limerekodiwa na mwenzako — fomu imefungwa kwa tukio hili ili kuepusha marudio.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {!isNoActivity && !sameDayDuplicateBlocked && (
               <>
                 {!isLockedForLeader && (
                   <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl">
@@ -2501,6 +2827,19 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleAiDictation()}
+                        disabled={aiGenerating}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg border transition ${
+                          isDictatingAi
+                            ? 'bg-red-600 text-white border-red-600 animate-pulse'
+                            : 'bg-white text-[#1D4ED8] border-blue-300 hover:bg-blue-50'
+                        }`}
+                      >
+                        {isDictatingAi ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                        {isDictatingAi ? 'Bonyeza Kumaliza' : 'Ongea kwa Sauti'}
+                      </button>
                       <button
                         type="button"
                         disabled={aiGenerating}
@@ -2731,7 +3070,7 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
 
             <button
               type="submit"
-              disabled={savingLog || isLockedForLeader}
+              disabled={savingLog || isLockedForLeader || sameDayDuplicateBlocked}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-950 rounded-lg disabled:opacity-50"
             >
               {editingLog ? (
@@ -2884,6 +3223,62 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
                 </div>
               </div>
             )}
+
+          <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 flex flex-col md:flex-row md:items-end justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-extrabold text-[#0B1F3A]">
+                Chagua Kipindi cha Ripoti (Kuanzia Tarehe → Hadi Tarehe)
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Unaweza kuangalia na kupakua ripoti ya mwezi huu mzima au kuchagua tarehe maalum hata zikiwa miezi tofauti.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Kuanzia Tarehe
+                </label>
+                <input
+                  type="date"
+                  value={rangeFromDate}
+                  onChange={(e) => {
+                    setRangeFromDate(e.target.value);
+                    setRangeEnabled(true);
+                  }}
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Hadi Tarehe
+                </label>
+                <input
+                  type="date"
+                  value={rangeToDate}
+                  onChange={(e) => {
+                    setRangeToDate(e.target.value);
+                    setRangeEnabled(true);
+                  }}
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-mono-tabular"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setRangeEnabled((v) => !v)}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
+                  rangeEnabled
+                    ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                    : 'bg-white text-[#1D4ED8] border-blue-300 hover:bg-blue-100'
+                }`}
+              >
+                {rangeLoading
+                  ? 'Inapakia...'
+                  : rangeEnabled
+                    ? 'Rudi Ripoti ya Mwezi'
+                    : 'Tumia Kipindi Hiki'}
+              </button>
+            </div>
+          </div>
 
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-slate-600 space-y-0.5">

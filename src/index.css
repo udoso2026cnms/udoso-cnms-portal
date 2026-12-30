@@ -17,6 +17,10 @@
   .font-official-doc {
     font-family: "Times New Roman", Times, "Liberation Serif", Georgia, serif;
   }
+
+  .font-festive-serif {
+    font-family: "Playfair Display", Georgia, "Times New Roman", serif;
+  }
 }
 
 /* Clean custom scrollbars for document studio & tables */

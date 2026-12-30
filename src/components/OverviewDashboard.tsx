@@ -3,18 +3,19 @@ import {
   ArrowRight,
   Award,
   BarChart3,
+  Bot,
   CalendarDays,
   ClipboardList,
   DoorClosed,
   FileSpreadsheet,
   FileText,
-  Headphones,
   Lock,
   Megaphone,
+  MessageSquareText,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
   Users,
-  Volume2,
 } from 'lucide-react';
 import {
   collection,
@@ -39,12 +40,14 @@ export type NavTab =
   | 'feedback'
   | 'congrats'
   | 'student_lists'
+  | 'watumishi_kit'
   | 'research'
+  | 'ai_training'
   | 'admin';
 
 interface OverviewProps {
   onNavigate: (tab: NavTab) => void;
-  onOpenVoiceGuide?: (autoStart?: boolean) => void;
+  onOpenAiAssistant?: () => void;
   onOpenRecommendationLetter?: () => void;
   onOpenRegistrationNotice?: () => void;
   onOpenWatumishiMeetingNotice?: () => void;
@@ -59,7 +62,7 @@ function getLeaderInitials(name: string): string {
 
 export const OverviewDashboard: React.FC<OverviewProps> = ({
   onNavigate,
-  onOpenVoiceGuide,
+  onOpenAiAssistant,
   onOpenRecommendationLetter,
   onOpenRegistrationNotice,
   onOpenWatumishiMeetingNotice,
@@ -176,10 +179,61 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
     effectiveOfficeId,
   ]);
 
+  const coreTasks: Array<{
+    tab: NavTab;
+    title: string;
+    desc: string;
+    icon: React.ReactNode;
+    accent: string;
+  }> = [
+    {
+      tab: 'reports',
+      title: 'Ripoti za Kila Siku',
+      desc: 'Rekodi tukio lako kila siku, epuka marudio na mwenzako, na pakua ripoti ya tarehe yoyote.',
+      icon: <FileSpreadsheet className="w-5 h-5" />,
+      accent: 'bg-emerald-50 text-emerald-700',
+    },
+    {
+      tab: 'announcement_studio',
+      title: 'Studio ya Tangazo & Barua',
+      desc: 'Andika tangazo au barua rasmi yenye nembo, sahihi, muhuri na pakua PDF/Word.',
+      icon: <Megaphone className="w-5 h-5" />,
+      accent: 'bg-indigo-50 text-indigo-700',
+    },
+    {
+      tab: 'directives',
+      title: 'Matangazo & CRs',
+      desc: 'Tuma taarifa kwa wawakilishi wa madarasa (Mwaka 1, 2 & 3) bila kurudia.',
+      icon: <ClipboardList className="w-5 h-5" />,
+      accent: 'bg-blue-50 text-[#1D4ED8]',
+    },
+    {
+      tab: 'meetings',
+      title: 'Vikao & Agenda',
+      desc: 'Itisha kikao, tengeneza mahudhurio/udhuru (QR) na endesha Live Presentation.',
+      icon: <CalendarDays className="w-5 h-5" />,
+      accent: 'bg-teal-50 text-teal-700',
+    },
+    {
+      tab: 'congrats',
+      title: 'Poster & Pongezi',
+      desc: 'Tengeneza Poster ya Krismasi & Mwaka Mpya, Birthday na kadi za pongezi.',
+      icon: <Award className="w-5 h-5" />,
+      accent: 'bg-amber-50 text-amber-700',
+    },
+    {
+      tab: 'performance',
+      title: 'Tathmini ya Utendaji',
+      desc: 'Angalia alama za mwezi, uwiano wa kazi na mchango wa kila kiongozi.',
+      icon: <TrendingUp className="w-5 h-5" />,
+      accent: 'bg-sky-50 text-sky-700',
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Authoritative Royal Cobalt-Navy Welcome Hero */}
-      <div className="bg-gradient-to-br from-[#0B1F3A] via-[#102A4F] to-[#1A3E72] text-white rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-[0_10px_28px_-12px_rgba(11,31,58,0.45)] border border-blue-900/40">
+      {/* Clean Royal Navy Welcome Hero with 2 Clear Primary CTAs */}
+      <div className="bg-gradient-to-br from-[#0B1F3A] via-[#102A4F] to-[#1A3E72] text-white rounded-2xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5 shadow-[0_10px_28px_-12px_rgba(11,31,58,0.45)] border border-blue-900/40">
         <div className="flex items-center gap-4 min-w-0">
           {userAccount && leaderSignatures[userAccount.leaderId]?.photoDataUrl ? (
             <img
@@ -194,7 +248,7 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           )}
           <div className="space-y-1 min-w-0">
             <p className="text-xs font-semibold text-amber-300 truncate">
-              Serikali ya Wanafunzi UDOSO-CNMS · {currentOffice?.name}
+              {getSwahiliTimeGreeting().greetingPhrase} · {currentOffice?.shortName}
             </p>
             <h1 className="text-2xl sm:text-3xl font-display font-bold text-white tracking-tight truncate">
               Karibu, {userAccount?.fullName}
@@ -205,202 +259,73 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('announcement_studio')}
-          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-sm transition-colors self-start md:self-center whitespace-nowrap shrink-0"
-        >
-          <Megaphone className="w-4 h-4" />
-          Andaa Tangazo Rasmi
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('reports')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-extrabold text-[#0B1F3A] bg-amber-400 hover:bg-amber-300 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Rekodi Ripoti ya Leo
+          </button>
+          {onOpenAiAssistant && (
+            <button
+              type="button"
+              onClick={onOpenAiAssistant}
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-white/12 hover:bg-white/20 border border-white/25 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Bot className="w-4 h-4 text-amber-300" />
+              Ongea na AI
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Admin-Only Official 3-Year CNMS Student Lists Card */}
-      {isAdmin && (
-        <div className="bg-gradient-to-r from-blue-50 via-white to-amber-50/60 border-2 border-[#0B1F3A]/20 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(11,31,58,0.06)]">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
-              <Users className="w-5 h-5" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 border border-blue-200 text-[11px] font-bold text-[#0B1F3A]">
-                  Fomu 3 · Jumla Wanafunzi 479
-                </span>
-              </div>
-              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
-                Orodha Rasmi za Wanafunzi wa CNMS 2026/2027 (Mwaka wa 1, 2 &amp; 3)
-              </h2>
-              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-                Fomu tatu rasmi zilizopangwa kwa miaka na programu (Mwaka 1: 260 · Mwaka 2: 160 · Mwaka 3: 59), zikiwa tayari na header, muhuri, sahihi ya Katibu Mkuu Mtendaji na upakuaji wa PDF au Word (.docx).
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('student_lists')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-[#0B1F3A] hover:bg-[#16345c] rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
-          >
-            <Users className="w-4 h-4 text-amber-300" />
-            Fungua Fomu 3 (PDF/Word)
-          </button>
+      {/* 6 Open & Unmistakable Core Work Cards */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold text-slate-900">
+            Kazi Kuu za Kila Siku
+          </h2>
         </div>
-      )}
 
-      {/* Admin-Only Watumishi Meeting & HaloPesa QR Notice Card */}
-      {isAdmin && onOpenWatumishiMeetingNotice && (
-        <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50/70 border-2 border-emerald-300/90 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(6,95,70,0.08)]">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-emerald-800 text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
-              <CalendarDays className="w-5 h-5" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-[11px] font-bold text-emerald-900">
-                  <Lock className="w-3 h-3" />
-                  Leo 24/12/2026 · Ukurasa Mmoja · HaloPesa QR
-                </span>
-              </div>
-              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
-                Taarifa ya Kikao cha Watumishi &amp; Mchango wa Michezo CNMS
-              </h2>
-              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-                Saa 1:00 usiku (7:00 PM) · Block 11, Room 15 · Ajenda 3, Mchango Tsh 10,000/=, HaloPesa Lipa Namba 23528254 yenye QR Code, muhuri na sahihi ya Katibu Mkuu Mtendaji.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenWatumishiMeetingNotice}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
-          >
-            <CalendarDays className="w-4 h-4 text-amber-300" />
-            Fungua Kikao cha Leo (Ukurasa 1)
-          </button>
-        </div>
-      )}
-
-      {/* Admin-Only Urgent CNMS Registration Notice Card */}
-      {isAdmin && onOpenRegistrationNotice && (
-        <div className="bg-gradient-to-r from-red-50 via-white to-amber-50/70 border-2 border-red-300/90 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(153,27,27,0.08)]">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-red-800 text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 border border-red-300 text-[11px] font-bold text-red-900">
-                  <Lock className="w-3 h-3" />
-                  Siri · Katibu Mkuu Mtendaji Pekee · Ukurasa Mmoja
-                </span>
-              </div>
-              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
-                Tangazo Muhimu: Wanafunzi Ambao Hawajakamilisha Usajili (Maelekezo ya Principal)
-              </h2>
-              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-                Wito wa lazima kwa wanafunzi wote wa CNMS kufika Utawala Mkuu wa CNMS saa 3:00 kamili asubuhi — tayari na muhuri, sahihi ya Katibu Mkuu Mtendaji na QR Code (PDF / PNG / Word).
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenRegistrationNotice}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-red-800 hover:bg-red-900 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
-          >
-            <FileText className="w-4 h-4 text-amber-300" />
-            Fungua Tangazo (Ukurasa 1)
-          </button>
-        </div>
-      )}
-
-      {/* Admin-Only Confidential Recommendation Letter Card */}
-      {isAdmin && onOpenRecommendationLetter && (
-        <div className="bg-gradient-to-r from-amber-50 via-white to-blue-50/70 border-2 border-amber-300/90 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_10px_rgba(180,83,9,0.08)]">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-950">
-                  <Lock className="w-3 h-3" />
-                  Siri · Katibu Mkuu Mtendaji Pekee
-                </span>
-              </div>
-              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
-                Barua ya Mapendekezo — Sekretarieti ya Michezo, Habari na Mawasiliano
-              </h2>
-              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-                Mapendekezo ya kumuondoa kiongozi na kumpendekeza Yesaya Joseph Kisija (BSc. Biology, Mwaka II). Tayari kwa kuhariri na kupakua kama PDF au Microsoft Word (.docx).
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenRecommendationLetter}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-bold text-white bg-[#0B1F3A] hover:bg-blue-950 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
-          >
-            <FileText className="w-4 h-4 text-amber-300" />
-            Fungua Barua (PDF / Word)
-          </button>
-        </div>
-      )}
-
-      {/* Personalized Swahili Voice Onboarding Banner — Warm Light Contrast */}
-      {onOpenVoiceGuide && userAccount && (
-        <div className="bg-gradient-to-r from-white via-white to-amber-50/70 border border-blue-200/80 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
-              <Headphones className="w-5 h-5" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <p className="text-xs font-bold text-[#1D4ED8]">
-                Msaidizi wa Sauti · Kwa Niaba ya Katibu Mkuu Mtendaji
-              </p>
-              <h2 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
-                {getSwahiliTimeGreeting().greetingPhrase} Mheshimiwa {userAccount.fullName},{' '}
-                {userAccount.title} · Ndaki ya CNMS
-              </h2>
-              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-                Sikiliza maelekezo ya sauti kwa Kiswahili kuhusu lengo la mfumo huu na namna ya kutumia kila sehemu kwa usahihi ili usifanye makosa.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {coreTasks.map((task) => (
             <button
+              key={task.tab}
               type="button"
-              onClick={() => onOpenVoiceGuide(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
+              onClick={() => onNavigate(task.tab)}
+              className="group bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 text-left hover:border-blue-300 hover:shadow-md transition-all flex items-start justify-between gap-3 cursor-pointer"
             >
-              <Volume2 className="w-4 h-4 text-amber-300" />
-              Sikiliza Maelekezo kwa Sauti
+              <div className="flex items-start gap-3 min-w-0">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${task.accent}`}>
+                  {task.icon}
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <p className="text-sm font-bold text-slate-900 group-hover:text-[#1D4ED8] transition-colors">
+                    {task.title}
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {task.desc}
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenVoiceGuide(false)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
-            >
-              Uliza Swali
-            </button>
-          </div>
+          ))}
         </div>
-      )}
+      </section>
 
-      {/* 4-Column KPI Strip with Tinted Semantic Icon Wells */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
+      {/* 4-Column KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-medium text-slate-500">Matangazo &amp; Taarifa</p>
-            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1.5">
+            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1">
               {directiveCount}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              {unsharedCrCount} bado hayajatumwa kwa CRs
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {unsharedCrCount} hayajatumwa CRs
             </p>
           </div>
           <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
@@ -408,16 +333,14 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500">
-              Matukio ya {formatMonthLabelSw(currentMonthKey)}
-            </p>
-            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1.5">
+            <p className="text-xs font-medium text-slate-500">Matukio Mwezi Huu</p>
+            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1">
               {monthlyActivityCount}
             </p>
-            <p className="text-xs text-slate-500 mt-1 truncate">
-              Kwa {currentOffice?.shortName}
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              {currentOffice?.shortName}
             </p>
           </div>
           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
@@ -425,13 +348,13 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-slate-500">Viongozi wa Ofisi Hii</p>
-            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1.5">
+            <p className="text-xs font-medium text-slate-500">Viongozi wa Ofisi</p>
+            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1">
               {officeLeaders.length}
             </p>
-            <p className="text-xs text-slate-500 mt-1 truncate">
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               {officeLeaders.map((l) => l.fullName).join(', ')}
             </p>
           </div>
@@ -440,14 +363,14 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(11,31,58,0.04)] flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500">Ripoti Zilizowasilishwa</p>
-            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1.5">
+            <p className="text-xs font-medium text-slate-500">Ripoti Zilizotumwa</p>
+            <p className="text-2xl font-bold font-mono-tabular text-slate-900 mt-1">
               {isAdmin ? `${submittedReportsCount}/8` : submittedReportsCount > 0 ? 'Imetumwa' : 'Bado'}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Mwezi {formatMonthLabelSw(currentMonthKey)}
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {formatMonthLabelSw(currentMonthKey)}
             </p>
           </div>
           <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
@@ -456,157 +379,183 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
         </div>
       </div>
 
-      {/* Main Action Shortcuts with Domain Accent Icon Wells */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Compact Secondary Tools Row */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <button
           type="button"
-          onClick={() => onNavigate('directives')}
-          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-blue-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
+          onClick={() => onNavigate('feedback')}
+          className="bg-white border border-slate-200 hover:border-blue-300 rounded-xl px-4 py-3.5 flex items-center gap-3 text-left transition cursor-pointer"
         >
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
-              <ClipboardList className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 group-hover:text-[#1D4ED8] transition-colors">
-                Matangazo &amp; Magroup ya WhatsApp (CRs)
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Pakia matangazo ya picha/PDF, tuma taarifa binafsi au za ofisi, na zuia majirudio kwenye magroup ya Mwaka 1, 2, na 3.
-              </p>
-            </div>
+          <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <MessageSquareText className="w-4 h-4" />
           </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('announcement_studio')}
-          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-indigo-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
-        >
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-              <Megaphone className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 group-hover:text-indigo-700 transition-colors">
-                Studio ya Matangazo Rasmi (Times New Roman 12pt)
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Andika matangazo yenye nembo za UDOM &amp; UDOSO, sahihi, muhuri, QR barcode, rangi 5 za ofisi yako, na pakua picha za kurasa zote.
-              </p>
-            </div>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-900">Maoni ya Wanafunzi</p>
+            <p className="text-[11px] text-slate-500 truncate">Kikasha cha malalamiko &amp; majibu</p>
           </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('reports')}
-          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-emerald-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
-        >
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 group-hover:text-emerald-800 transition-colors">
-                Kumbukumbu za Kila Siku &amp; Ripoti za Mwezi
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Rekodi shughuli za kila siku, pakua ripoti ya PDF au Word (.docx), na wasilisha kwa Katibu Mkuu Mtendaji.
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('congrats')}
-          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-amber-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
-        >
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
-              <Award className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 group-hover:text-amber-800 transition-colors">
-                Studio ya Pongezi &amp; Heri ya Kuzaliwa
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Tengeneza kadi za Birthday na Pongezi kwa rangi 3 maalumu za sekretarieti yako na ushiriki kwa picha.
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('meetings')}
-          className="group md:col-span-2 bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-teal-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
-        >
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
-              <CalendarDays className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 group-hover:text-teal-800 transition-colors">
-                Vikao, Agenda, Mahudhurio (QR) &amp; Live Presentation
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Itisha kikao, tengeneza fomu za mahudhurio automatically (PDF/Word), QR ya udhuru/mahudhurio, na endesha Live PPTX Presentation bila waya.
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('performance')}
-          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-blue-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
-        >
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-800 flex items-center justify-center shrink-0">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 group-hover:text-blue-800 transition-colors">
-                Tathmini ya Utendaji &amp; Uwiano wa Kazi
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {isAdmin
-                  ? 'Ona mchango wa kila kiongozi, gundua kutegeana kazi, na pakua ripoti rasmi ya posho (Word .docx).'
-                  : 'Angalia alama zako za mwezi, uwiano wa kazi ndani ya ofisi yako, na maendeleo ya ofisi zote 8.'}
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-800 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('door_plaque')}
-          className="group bg-white border border-slate-200/90 rounded-2xl p-5 text-left hover:border-amber-300 hover:shadow-md transition-all duration-150 flex items-start justify-between gap-4"
+          className="bg-white border border-slate-200 hover:border-amber-300 rounded-xl px-4 py-3.5 flex items-center gap-3 text-left transition cursor-pointer"
         >
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
-              <DoorClosed className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 group-hover:text-amber-800 transition-colors">
-                Bango la Chumba cha Kiongozi (QR)
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Tengeneza bango la mlangoni (Block 10/11 wadada, 12/13/14 wanaume) lenye QR ya WhatsApp, Piga Simu &amp; SMS.
-              </p>
-            </div>
+          <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
+            <DoorClosed className="w-4 h-4" />
           </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-800 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-900">Bango la Chumba (QR)</p>
+            <p className="text-[11px] text-slate-500 truncate">Block &amp; mawasiliano ya mlangoni</p>
+          </div>
         </button>
+
+        {onOpenAiAssistant && (
+          <button
+            type="button"
+            onClick={onOpenAiAssistant}
+            className="bg-blue-50/70 border border-blue-200 hover:border-blue-400 rounded-xl px-4 py-3.5 flex items-center gap-3 text-left transition cursor-pointer"
+          >
+            <div className="w-9 h-9 rounded-lg bg-[#0B1F3A] text-amber-300 flex items-center justify-center shrink-0">
+              <Bot className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#0B1F3A]">Msaidizi wa AI (Sauti)</p>
+              <p className="text-[11px] text-slate-600 truncate">Uliza chochote, ujibiwe kwa sauti</p>
+            </div>
+          </button>
+        )}
       </div>
+
+      {/* Compact Organized Grid for Special & Admin Documents (No Cluttered Stacked Walls) */}
+      {(isAdmin || effectiveOfficeId === 'ofisi_ya_gavana') && (
+        <section className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-3.5 shadow-[0_1px_3px_rgba(11,31,58,0.04)]">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-[#0B1F3A] text-amber-300 flex items-center justify-center">
+                <Lock className="w-3.5 h-3.5" />
+              </div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Nyaraka &amp; Zana za Katibu Mkuu Mtendaji
+              </h2>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500">
+              Zimepangwa kwa urahisi
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('congrats')}
+              className="p-3.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-200 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-emerald-900 font-bold text-xs">
+                <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                Poster ya Krismasi 2026/2027
+              </div>
+              <p className="text-[11px] text-emerald-800/90 mt-1">
+                Picha 3 za viongozi, mawasiliano na QR.
+              </p>
+            </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('ai_training')}
+                className="p-3.5 rounded-xl bg-blue-50/80 hover:bg-blue-50 border border-blue-200 text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-[#0B1F3A] font-bold text-xs">
+                  <Bot className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                  Mafunzo ya Msaidizi wa AI
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Fundisha AI muundo wa matangazo, barua &amp; ripoti.
+                </p>
+              </button>
+            )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('student_lists')}
+                className="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-slate-900 font-bold text-xs">
+                  <Users className="w-4 h-4 text-[#0B1F3A] shrink-0" />
+                  Orodha ya Wanafunzi (479)
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Fomu 3: Mwaka 1 (260), 2 (160), 3 (59).
+                </p>
+              </button>
+            )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('watumishi_kit')}
+                className="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-slate-900 font-bold text-xs">
+                  <ClipboardList className="w-4 h-4 text-indigo-700 shrink-0" />
+                  Mwongozo wa Kikao (Dk 90)
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Hotuba, hesabu 140k &amp; Fomu SN 1–40.
+                </p>
+              </button>
+            )}
+
+            {isAdmin && onOpenWatumishiMeetingNotice && (
+              <button
+                type="button"
+                onClick={onOpenWatumishiMeetingNotice}
+                className="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-slate-900 font-bold text-xs">
+                  <CalendarDays className="w-4 h-4 text-emerald-700 shrink-0" />
+                  Tangazo: Kikao 05/01/2027
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Kuahirishwa · HaloPesa 23528254.
+                </p>
+              </button>
+            )}
+
+            {isAdmin && onOpenRegistrationNotice && (
+              <button
+                type="button"
+                onClick={onOpenRegistrationNotice}
+                className="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-slate-900 font-bold text-xs">
+                  <FileText className="w-4 h-4 text-red-700 shrink-0" />
+                  Tangazo la Usajili (Principal)
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Wito wa wanafunzi ambao hawajasajiliwa.
+                </p>
+              </button>
+            )}
+
+            {isAdmin && onOpenRecommendationLetter && (
+              <button
+                type="button"
+                onClick={onOpenRecommendationLetter}
+                className="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-slate-900 font-bold text-xs">
+                  <FileText className="w-4 h-4 text-amber-700 shrink-0" />
+                  Barua ya Mapendekezo
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Sekretarieti ya Michezo &amp; Habari.
+                </p>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Office Roster — Clean Single-Elevation Grid */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(11,31,58,0.04)]">

@@ -193,6 +193,17 @@ export interface ReportMonthSettings {
   updatedAt?: unknown;
 }
 
+export interface AiTrainingConfig {
+  generalRules: string;
+  reportRules: string;
+  announcementRules: string;
+  letterRules: string;
+  referenceTemplates: string;
+  updatedByUid: string;
+  updatedByName?: string;
+  updatedAt?: unknown;
+}
+
 export type MeetingAudienceType = 'leaders' | 'students' | 'mixed';
 export type MeetingStatus = 'upcoming' | 'live' | 'completed' | 'cancelled';
 

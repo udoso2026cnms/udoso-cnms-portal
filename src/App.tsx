@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Award,
   BarChart3,
+  Bot,
   CalendarDays,
   ClipboardList,
   DoorClosed,
@@ -16,6 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AiTrainingPanel } from './components/AiTrainingPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { UdomEmblem } from './components/InstitutionalEmblems';
 import { LoginGate } from './components/LoginGate';
@@ -23,11 +25,17 @@ import type { StudioPrefillDraft } from './components/OfficialAnnouncementStudio
 import { NotificationsManager } from './components/NotificationsManager';
 import type { NavTab } from './components/OverviewDashboard';
 import { StudentYearListsView } from './components/StudentYearListsView';
-import { SwahiliVoiceGuideBot } from './components/SwahiliVoiceGuideBot';
+import {
+  UdosoAiAssistant,
+  type AiReportPrefillPayload,
+} from './components/UdosoAiAssistant';
+import { WatumishiMeetingKitView } from './components/WatumishiMeetingKitView';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RECOMMENDATION_LETTER_ID } from './data/initialRecommendationLetter';
 import { REGISTRATION_NOTICE_ID } from './data/initialRegistrationNotice';
 import { WATUMISHI_MEETING_NOTICE_ID } from './data/initialWatumishiMeetingNotice';
+import { getTanzaniaTimeContext } from './data/udosoAiKnowledge';
+import type { AiPosterPrefillPayload } from './components/CongratsPosterStudio';
 import type { OfficeId } from './types/udoso';
 
 const OverviewDashboard = lazy(() =>
@@ -140,18 +148,47 @@ const MainShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [voiceGuideOpen, setVoiceGuideOpen] = useState(false);
-  const [voiceGuideAutoStartSignal, setVoiceGuideAutoStartSignal] = useState(0);
+  const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
+  const [aiReportPrefill, setAiReportPrefill] = useState<AiReportPrefillPayload | null>(null);
+  const [aiPosterPrefill, setAiPosterPrefill] = useState<AiPosterPrefillPayload | null>(null);
   const [meetingStudioPrefill, setMeetingStudioPrefill] =
     useState<StudioPrefillDraft | null>(null);
   const [autoOpenStudioDocId, setAutoOpenStudioDocId] = useState<string | null>(null);
 
-  const handleOpenVoiceGuide = useCallback((autoStart = false) => {
-    setVoiceGuideOpen(true);
-    if (autoStart) {
-      setVoiceGuideAutoStartSignal((n) => n + 1);
-    }
+  const handleOpenAiAssistant = useCallback(() => {
+    setAiAssistantOpen(true);
   }, []);
+
+  const handleConsumeAiReportPrefill = useCallback(() => {
+    setAiReportPrefill(null);
+  }, []);
+
+  const handleConsumeAiPosterPrefill = useCallback(() => {
+    setAiPosterPrefill(null);
+  }, []);
+
+  const handleApplyAiAnnouncementDraft = useCallback(
+    (draft: { title: string; paragraphs: string[]; docType: 'tangazo' | 'barua' }) => {
+      const escapeHtml = (s: string) =>
+        s
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      const htmlBody = draft.paragraphs
+        .map((p) => `<p>${escapeHtml(p)}</p>`)
+        .join('');
+      const tz = getTanzaniaTimeContext();
+      setMeetingStudioPrefill({
+        title: draft.title,
+        htmlBody,
+        dateText: tz.dateFormatted,
+        includeStamp: true,
+        includeQr: true,
+        feedbackMessage: `Rasimu ya ${draft.docType === 'barua' ? 'barua rasmi' : 'tangazo rasmi'} kutoka kwa Msaidizi wa AI imewekwa kwenye Studio (${tz.dateFormatted}). Hakiki kabla ya kupakua.`,
+      });
+    },
+    [],
+  );
 
   const handleConsumePrefill = useCallback(() => {
     setMeetingStudioPrefill(null);
@@ -221,72 +258,98 @@ const MainShell: React.FC = () => {
   const currentUserPhoto = leaderSignatures[userAccount.leaderId]?.photoDataUrl || '';
   const currentUserInitials = getUserInitials(userAccount.fullName);
 
-  const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+  const navGroups: Array<{
+    title: string;
+    items: Array<{ id: NavTab; label: string; icon: React.ReactNode }>;
+  }> = [
     {
-      id: 'overview',
-      label: 'Dashibodi ya Ofisi',
-      icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
+      title: 'KAZI KUU',
+      items: [
+        {
+          id: 'overview',
+          label: 'Dashibodi Kuu',
+          icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'reports',
+          label: 'Ripoti za Kila Siku',
+          icon: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'announcement_studio',
+          label: 'Studio ya Tangazo',
+          icon: <Megaphone className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'directives',
+          label: 'Matangazo & CRs',
+          icon: <ClipboardList className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'meetings',
+          label: 'Vikao & Agenda',
+          icon: <CalendarDays className="w-4 h-4 shrink-0" />,
+        },
+      ],
     },
     {
-      id: 'directives',
-      label: 'Matangazo & CRs',
-      icon: <ClipboardList className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'announcement_studio',
-      label: 'Studio ya Tangazo',
-      icon: <Megaphone className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'meetings',
-      label: 'Vikao & Agenda',
-      icon: <CalendarDays className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'reports',
-      label: 'Ripoti za Mwezi',
-      icon: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'performance',
-      label: 'Tathmini ya Utendaji',
-      icon: <TrendingUp className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'door_plaque',
-      label: 'Bango la Chumba (QR)',
-      icon: <DoorClosed className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'feedback',
-      label: 'Maoni ya Wanafunzi',
-      icon: <MessageSquareText className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'congrats',
-      label: 'Pongezi & Birthday',
-      icon: <Award className="w-4 h-4 shrink-0" />,
+      title: 'OFISI & MAWASILIANO',
+      items: [
+        {
+          id: 'congrats',
+          label: 'Poster & Pongezi',
+          icon: <Award className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'performance',
+          label: 'Tathmini ya Utendaji',
+          icon: <TrendingUp className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'feedback',
+          label: 'Maoni ya Wanafunzi',
+          icon: <MessageSquareText className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'door_plaque',
+          label: 'Bango la Chumba (QR)',
+          icon: <DoorClosed className="w-4 h-4 shrink-0" />,
+        },
+      ],
     },
   ];
 
   if (isAdmin) {
-    navItems.push(
-      {
-        id: 'student_lists',
-        label: 'Orodha ya Wanafunzi',
-        icon: <Users className="w-4 h-4 shrink-0" />,
-      },
-      {
-        id: 'research',
-        label: 'Utafiti & KoboToolbox',
-        icon: <BarChart3 className="w-4 h-4 shrink-0" />,
-      },
-      {
-        id: 'admin',
-        label: 'Admin & Nembo Kuu',
-        icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
-      },
-    );
+    navGroups.push({
+      title: 'USIMAMIZI WA ADMIN',
+      items: [
+        {
+          id: 'ai_training',
+          label: 'Mafunzo ya AI',
+          icon: <Bot className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'watumishi_kit',
+          label: 'Mwongozo wa Kikao',
+          icon: <ClipboardList className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'student_lists',
+          label: 'Orodha ya Wanafunzi',
+          icon: <Users className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'research',
+          label: 'Utafiti & KoboToolbox',
+          icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'admin',
+          label: 'Admin & Nembo Kuu',
+          icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+        },
+      ],
+    });
   }
 
   const handleSelectNav = (tab: NavTab) => {
@@ -351,25 +414,32 @@ const MainShell: React.FC = () => {
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelectNav(item.id)}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[40px] text-xs font-medium rounded-xl transition-all whitespace-nowrap ${
-                  active
-                    ? 'bg-blue-600 text-white font-semibold shadow-sm'
-                    : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
-                }`}
-              >
-                <span className={active ? 'text-amber-300' : 'text-slate-400'}>{item.icon}</span>
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+        <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+          {navGroups.map((group) => (
+            <div key={group.title} className="space-y-1">
+              <p className="px-3 text-[10px] font-bold tracking-wider text-amber-300/80 uppercase">
+                {group.title}
+              </p>
+              {group.items.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectNav(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[38px] text-xs font-medium rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                        : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <span className={active ? 'text-amber-300' : 'text-slate-400'}>{item.icon}</span>
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="p-4 border-t border-white/10 space-y-2.5 bg-[#091A31]">
@@ -454,27 +524,34 @@ const MainShell: React.FC = () => {
                 </select>
               </div>
             )}
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-              {navItems.map((item) => {
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectNav(item.id)}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[44px] text-xs font-medium rounded-xl ${
-                      active
-                        ? 'bg-blue-600 text-white font-semibold'
-                        : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
-                    }`}
-                  >
-                    <span className={active ? 'text-amber-300' : 'text-slate-400'}>
-                      {item.icon}
-                    </span>
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+            <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+              {navGroups.map((group) => (
+                <div key={group.title} className="space-y-1">
+                  <p className="px-3 text-[10px] font-bold tracking-wider text-amber-300/80 uppercase">
+                    {group.title}
+                  </p>
+                  {group.items.map((item) => {
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectNav(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[42px] text-xs font-medium rounded-xl ${
+                          active
+                            ? 'bg-blue-600 text-white font-semibold'
+                            : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                        }`}
+                      >
+                        <span className={active ? 'text-amber-300' : 'text-slate-400'}>
+                          {item.icon}
+                        </span>
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
             <div className="p-4 border-t border-white/10 space-y-2.5 bg-[#091A31]">
               <button
@@ -570,14 +647,23 @@ const MainShell: React.FC = () => {
             })}
           </nav>
 
-          <div className="shrink-0 flex items-center gap-1.5 sm:gap-2.5">
+          <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
             <NotificationsManager onNavigate={handleSelectNav} />
             <button
               type="button"
-              onClick={() => handleSelectNav('reports')}
-              className="px-3 sm:px-4 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
+              onClick={handleOpenAiAssistant}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[38px] text-[11px] sm:text-xs font-bold text-[#0B1F3A] bg-amber-400 hover:bg-amber-300 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="Fungua Msaidizi wa AI (Sauti & Maandishi)"
             >
-              Rekodi Shughuli
+              <Bot className="w-4 h-4 shrink-0" />
+              <span className="hidden xs:inline sm:inline">Msaidizi wa AI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectNav('reports')}
+              className="px-3 sm:px-4 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-blue-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Rekodi Leo
             </button>
             <button
               type="button"
@@ -608,7 +694,7 @@ const MainShell: React.FC = () => {
             {activeTab === 'overview' && (
               <OverviewDashboard
                 onNavigate={handleSelectNav}
-                onOpenVoiceGuide={handleOpenVoiceGuide}
+                onOpenAiAssistant={handleOpenAiAssistant}
                 onOpenRecommendationLetter={isAdmin ? handleOpenRecommendationLetter : undefined}
                 onOpenRegistrationNotice={isAdmin ? handleOpenRegistrationNotice : undefined}
                 onOpenWatumishiMeetingNotice={
@@ -636,6 +722,8 @@ const MainShell: React.FC = () => {
             )}
             {activeTab === 'reports' && (
               <MonthlyReportsView
+                aiPrefillReport={aiReportPrefill}
+                onConsumeAiPrefill={handleConsumeAiReportPrefill}
                 onOpenAnnouncementStudio={(prefill) => {
                   if (prefill.officeId) {
                     setPreviewOfficeId(prefill.officeId);
@@ -648,7 +736,14 @@ const MainShell: React.FC = () => {
             {activeTab === 'performance' && <PerformanceEvaluationView />}
             {activeTab === 'door_plaque' && <RoomDoorPlaqueStudio />}
             {activeTab === 'feedback' && <StudentFeedbackInboxView />}
-            {activeTab === 'congrats' && <CongratsPosterStudio />}
+            {activeTab === 'congrats' && (
+              <CongratsPosterStudio
+                aiPrefillPoster={aiPosterPrefill}
+                onConsumeAiPrefill={handleConsumeAiPosterPrefill}
+              />
+            )}
+            {activeTab === 'ai_training' && isAdmin && <AiTrainingPanel />}
+            {activeTab === 'watumishi_kit' && isAdmin && <WatumishiMeetingKitView />}
             {activeTab === 'student_lists' && isAdmin && <StudentYearListsView />}
             {activeTab === 'research' && isAdmin && <ResearchSurveyView />}
             {activeTab === 'admin' && <AdminVaultView />}
@@ -662,17 +757,15 @@ const MainShell: React.FC = () => {
         </Suspense>
       )}
 
-      <SwahiliVoiceGuideBot
-        open={voiceGuideOpen}
-        onOpenChange={setVoiceGuideOpen}
-        autoStartTourSignal={voiceGuideAutoStartSignal}
-        fullName={userAccount.fullName}
-        title={userAccount.title}
-        officeName={currentOffice?.name || currentOffice?.shortName || 'UDOSO-CNMS'}
-        isAdmin={isAdmin}
+      <UdosoAiAssistant
+        isOpen={aiAssistantOpen}
+        onClose={() => setAiAssistantOpen(false)}
         activeTab={activeTab}
         onNavigate={handleSelectNav}
-        voiceApiBaseUrl={branding.voiceApiBaseUrl}
+        onApplyReportDraft={(draft) => setAiReportPrefill(draft)}
+        onApplyAnnouncementDraft={handleApplyAiAnnouncementDraft}
+        onApplyPosterDraft={(draft) => setAiPosterPrefill(draft)}
+        onOpenProfile={() => setShowProfileModal(true)}
       />
     </div>
   );

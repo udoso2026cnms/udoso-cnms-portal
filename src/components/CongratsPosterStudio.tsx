@@ -5,6 +5,7 @@ import {
   Palette,
   Save,
   Share2,
+  Sparkles,
   Upload,
   User,
 } from 'lucide-react';
@@ -29,8 +30,25 @@ import type {
   PosterOccasion,
   PosterTheme,
 } from '../types/udoso';
+import { HolidayPosterStudio, type HolidayPosterAiPrefill } from './HolidayPosterStudio';
 import { UdomEmblem, UdosoEmblem } from './InstitutionalEmblems';
 import { ResponsiveCanvasWrapper } from './ResponsiveCanvasWrapper';
+
+export interface AiPosterPrefillPayload {
+  id: number;
+  posterMode: 'holiday' | 'congrats';
+  occasionType?: PosterOccasion;
+  recipientName?: string;
+  recipientRole?: string;
+  headline?: string;
+  message?: string;
+  holidayThemeId?: 'midnight_gold' | 'emerald_gold' | 'burgundy_gold';
+}
+
+export interface CongratsPosterStudioProps {
+  aiPrefillPoster?: AiPosterPrefillPayload | null;
+  onConsumeAiPrefill?: () => void;
+}
 
 const OCCASION_DEFAULTS: Record<PosterOccasion, { headline: string; message: string }> = {
   birthday: {
@@ -50,7 +68,10 @@ const OCCASION_DEFAULTS: Record<PosterOccasion, { headline: string; message: str
   },
 };
 
-export const CongratsPosterStudio: React.FC = () => {
+export const CongratsPosterStudio: React.FC<CongratsPosterStudioProps> = ({
+  aiPrefillPoster,
+  onConsumeAiPrefill,
+}) => {
   const {
     firebaseUser,
     userAccount,
@@ -71,6 +92,7 @@ export const CongratsPosterStudio: React.FC = () => {
     [effectiveOfficeId],
   );
 
+  const [studioMode, setStudioMode] = useState<'holiday' | 'congrats'>('holiday');
   const [selectedThemeId, setSelectedThemeId] = useState(officeThemes[0].id);
   const [occasionType, setOccasionType] = useState<PosterOccasion>('birthday');
   const [recipientName, setRecipientName] = useState('Jina la Mhusika');
@@ -84,11 +106,41 @@ export const CongratsPosterStudio: React.FC = () => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [holidayAiPrefill, setHolidayAiPrefill] = useState<HolidayPosterAiPrefill | null>(null);
   const posterRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setSelectedThemeId(officeThemes[0].id);
   }, [officeThemes]);
+
+  useEffect(() => {
+    if (!aiPrefillPoster) return;
+    if (aiPrefillPoster.posterMode === 'holiday') {
+      setStudioMode('holiday');
+      setHolidayAiPrefill({
+        id: aiPrefillPoster.id,
+        headline: aiPrefillPoster.headline,
+        message: aiPrefillPoster.message,
+        themeId: aiPrefillPoster.holidayThemeId,
+      });
+    } else {
+      setStudioMode('congrats');
+      const occ: PosterOccasion = aiPrefillPoster.occasionType || 'congratulations';
+      setOccasionType(occ);
+      setHeadline(aiPrefillPoster.headline || OCCASION_DEFAULTS[occ].headline);
+      setMessage(aiPrefillPoster.message || OCCASION_DEFAULTS[occ].message);
+      if (aiPrefillPoster.recipientName) {
+        setRecipientName(aiPrefillPoster.recipientName);
+      }
+      if (aiPrefillPoster.recipientRole) {
+        setRecipientRole(aiPrefillPoster.recipientRole);
+      }
+      setFeedback(
+        'Bango limeandaliwa na Msaidizi wa AI na kuwekwa hapa moja kwa moja! Hakiki, weka picha ukipenda, kisha hifadhi au pakua.',
+      );
+    }
+    onConsumeAiPrefill?.();
+  }, [aiPrefillPoster, onConsumeAiPrefill]);
 
   useEffect(() => {
     if (!firebaseUser || !userAccount?.active) return;
@@ -253,8 +305,54 @@ export const CongratsPosterStudio: React.FC = () => {
     }
   };
 
+  const modeSwitcher = (
+    <div className="inline-flex p-1 bg-slate-100 border border-slate-200 rounded-xl w-full sm:w-auto">
+      <button
+        type="button"
+        onClick={() => setStudioMode('holiday')}
+        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+          studioMode === 'holiday'
+            ? 'bg-emerald-900 text-amber-300 shadow-sm'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <Sparkles className="w-3.5 h-3.5" />
+        Krismasi &amp; Mwaka Mpya 2026/2027
+      </button>
+      <button
+        type="button"
+        onClick={() => setStudioMode('congrats')}
+        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+          studioMode === 'congrats'
+            ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <Award className="w-3.5 h-3.5" />
+        Pongezi &amp; Birthday
+      </button>
+    </div>
+  );
+
+  if (studioMode === 'holiday') {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {modeSwitcher}
+        </div>
+        <HolidayPosterStudio
+          aiPrefill={holidayAiPrefill}
+          onConsumeAiPrefill={() => setHolidayAiPrefill(null)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {modeSwitcher}
+      </div>
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900">

@@ -24,6 +24,8 @@ const MAX_CLIENT_CACHE = 96;
 const clientAudioCache = new Map<string, CachedAudioSamples>();
 
 const STATIC_HOST_RE = /\.(github\.io|gitlab\.io|netlify\.app|pages\.dev)$/i;
+export const DEFAULT_LIVE_AI_BACKEND_URL =
+  'https://ais-pre-xdxuiduw6wwkialdfxbnyn-231362587335.europe-west2.run.app';
 
 export function normalizeVoiceApiBaseUrl(raw?: string): string | null {
   const trimmed = (raw || '').trim().replace(/\/+$/, '');
@@ -52,12 +54,28 @@ export function resolveVoiceApiBaseUrl(configuredApiBaseUrl?: string): string | 
 
   if (typeof window !== 'undefined' && window.location) {
     if (window.location.protocol === 'file:' || STATIC_HOST_RE.test(window.location.hostname)) {
-      return null;
+      return DEFAULT_LIVE_AI_BACKEND_URL;
     }
     return '';
   }
 
   return '';
+}
+
+export function resolveVoiceWsUrl(configuredApiBaseUrl: string | undefined, wsPath: string): string {
+  const apiBase = resolveVoiceApiBaseUrl(configuredApiBaseUrl);
+  const cleanPath = wsPath.startsWith('/') ? wsPath : `/${wsPath}`;
+  if (apiBase && /^https?:\/\//i.test(apiBase)) {
+    const url = new URL(apiBase);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}${cleanPath}`;
+    return url.toString();
+  }
+  if (typeof window !== 'undefined' && window.location) {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}${cleanPath}`;
+  }
+  return `ws://localhost:3000${cleanPath}`;
 }
 
 function buildStaticClipUrl(voiceName: VoicePersona, staticAudioKey: string): string {
