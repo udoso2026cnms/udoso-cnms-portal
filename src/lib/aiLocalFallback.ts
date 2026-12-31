@@ -55,6 +55,36 @@ const QA_RULES: BilingualRule[] = [
   },
   {
     keywords: [
+      'haraka', 'tztz', 'whatsapp tangazo', 'bila muhuri', 'quick announcement',
+      'no stamp', 'imetolewa na',
+    ],
+    sw: {
+      answer:
+        'Matangazo ya Haraka ni kwa ajili ya matangazo ya kiofisi ya WhatsApp/ujumbe yasiyohitaji muhuri wala barua, lakini yanafuata kikamilifu muundo wa PDF (TZTZTZTZTZ juu na Imetolewa na: chini kwa mwandishi 1 au 2) na AI inayakagua yote.',
+      steps: [
+        'Fungua "Matangazo ya Haraka" kwenye menyu ya kushoto.',
+        'Chagua ofisi na mwandishi mmoja au wawili walioidhinishwa.',
+        'Sema au andika kifupi ili AI iandae tangazo na kukagua muundo.',
+        'Nakili au tuma moja kwa moja WhatsApp.',
+      ],
+      suggestedTab: 'quick_announcements',
+      suggestedTabLabel: 'Fungua Matangazo ya Haraka',
+    },
+    en: {
+      answer:
+        'Quick Announcements creates official WhatsApp/messaging notices (no stamp required) that strictly follow the PDF format (TZTZTZTZTZ header & Imetolewa na: footer for 1 or 2 authorized authors) with an automated 11-point AI compliance check.',
+      steps: [
+        'Open "Matangazo ya Haraka" from the left sidebar.',
+        'Pick the issuing office and 1 or 2 authorized authors.',
+        'Speak or type briefly for AI to draft and verify compliance.',
+        'Copy or send directly to WhatsApp.',
+      ],
+      suggestedTab: 'quick_announcements',
+      suggestedTabLabel: 'Open Quick Announcements',
+    },
+  },
+  {
+    keywords: [
       'tangazo', 'barua', 'studio', 'pdf', 'word', 'docx', 'muhuri', 'sahihi',
       'letter', 'announcement', 'stamp', 'official',
     ],
@@ -422,6 +452,34 @@ export function answerSystemQuestionLocally(
       suggestedTab: 'congrats',
       suggestedTabLabel: resolvedLang === 'en' ? 'Open Poster Studio' : 'Fungua Poster & Pongezi',
       action,
+    };
+  }
+
+  if (
+    wantsCreate &&
+    /tangazo la haraka|haraka|bila muhuri|whatsapp|quick notice|quick announcement|tztz/.test(q)
+  ) {
+    const draft = buildLocalAnnouncementDraft({
+      instruction: question,
+      docType: 'tangazo',
+      officeName: officeName || 'OFISI YA GAVANA',
+    });
+    return {
+      answer:
+        resolvedLang === 'en'
+          ? `Done ${firstName}! I opened Quick Announcements and drafted your strict PDF-formatted notice ready to copy for WhatsApp.`
+          : `Tayari Mheshimiwa ${firstName}! Nimefungua Matangazo ya Haraka na kukuwekea tangazo kwa muundo rasmi wa PDF (bila muhuri) tayari kukagua na kutuma WhatsApp.`,
+      steps: [],
+      suggestedTab: 'quick_announcements',
+      suggestedTabLabel:
+        resolvedLang === 'en' ? 'Open Quick Announcements' : 'Fungua Matangazo ya Haraka',
+      action: {
+        type: 'create_quick_announcement',
+        tab: 'quick_announcements',
+        title: draft.title,
+        paragraphs: draft.paragraphs,
+        instructionsAndDeadlines: '',
+      },
     };
   }
 

@@ -8,10 +8,12 @@ import {
   DoorClosed,
   FileSpreadsheet,
   LayoutDashboard,
+  Lock,
   LogOut,
   Megaphone,
   Menu,
   MessageSquareText,
+  Send,
   ShieldCheck,
   TrendingUp,
   Users,
@@ -21,9 +23,14 @@ import { AiTrainingPanel } from './components/AiTrainingPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { UdomEmblem } from './components/InstitutionalEmblems';
 import { LoginGate } from './components/LoginGate';
+import {
+  MandatoryReportGateBanner,
+  useMandatoryReportCompliance,
+} from './components/MandatoryReportGate';
 import type { StudioPrefillDraft } from './components/OfficialAnnouncementStudio';
 import { NotificationsManager } from './components/NotificationsManager';
 import type { NavTab } from './components/OverviewDashboard';
+import type { AiQuickAnnouncementPrefillPayload } from './components/QuickAnnouncementsView';
 import { StudentYearListsView } from './components/StudentYearListsView';
 import {
   UdosoAiAssistant,
@@ -49,6 +56,11 @@ const DirectivesWhatsAppView = lazy(() =>
 const OfficialAnnouncementStudio = lazy(() =>
   import('./components/OfficialAnnouncementStudio').then((m) => ({
     default: m.OfficialAnnouncementStudio,
+  })),
+);
+const QuickAnnouncementsView = lazy(() =>
+  import('./components/QuickAnnouncementsView').then((m) => ({
+    default: m.QuickAnnouncementsView,
   })),
 );
 const MonthlyReportsView = lazy(() =>
@@ -151,9 +163,21 @@ const MainShell: React.FC = () => {
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   const [aiReportPrefill, setAiReportPrefill] = useState<AiReportPrefillPayload | null>(null);
   const [aiPosterPrefill, setAiPosterPrefill] = useState<AiPosterPrefillPayload | null>(null);
+  const [aiQuickPrefill, setAiQuickPrefill] =
+    useState<AiQuickAnnouncementPrefillPayload | null>(null);
+  const [forcedReportDateKey, setForcedReportDateKey] = useState<string | null>(null);
   const [meetingStudioPrefill, setMeetingStudioPrefill] =
     useState<StudioPrefillDraft | null>(null);
   const [autoOpenStudioDocId, setAutoOpenStudioDocId] = useState<string | null>(null);
+
+  const reportCompliance = useMandatoryReportCompliance();
+
+  // Force non-Admin leaders with missing daily reports straight onto the Reports screen
+  useEffect(() => {
+    if (reportCompliance.isLocked && activeTab !== 'reports') {
+      setActiveTab('reports');
+    }
+  }, [reportCompliance.isLocked, activeTab]);
 
   const handleOpenAiAssistant = useCallback(() => {
     setAiAssistantOpen(true);
@@ -165,6 +189,14 @@ const MainShell: React.FC = () => {
 
   const handleConsumeAiPosterPrefill = useCallback(() => {
     setAiPosterPrefill(null);
+  }, []);
+
+  const handleConsumeAiQuickPrefill = useCallback(() => {
+    setAiQuickPrefill(null);
+  }, []);
+
+  const handleConsumeForcedReportDate = useCallback(() => {
+    setForcedReportDateKey(null);
   }, []);
 
   const handleApplyAiAnnouncementDraft = useCallback(
@@ -216,12 +248,26 @@ const MainShell: React.FC = () => {
     setAutoOpenStudioDocId(null);
   }, []);
 
+  const handleSelectNav = useCallback(
+    (tab: NavTab) => {
+      if (reportCompliance.isLocked && tab !== 'reports') {
+        setActiveTab('reports');
+        setMobileMenuOpen(false);
+        return;
+      }
+      setActiveTab(tab);
+      setMobileMenuOpen(false);
+    },
+    [reportCompliance.isLocked],
+  );
+
   // Preload core lazy view chunks cleanly during browser idle time for instantaneous tab switching
   useEffect(() => {
     if (!firebaseUser || !userAccount?.active) return;
     const timer = window.setTimeout(() => {
       void import('./components/MonthlyReportsView');
       void import('./components/DirectivesWhatsAppView');
+      void import('./components/QuickAnnouncementsView');
       void import('./components/MeetingsView');
       void import('./components/OfficialAnnouncementStudio');
       if (isAdmin) {
@@ -274,6 +320,11 @@ const MainShell: React.FC = () => {
           id: 'reports',
           label: 'Ripoti za Kila Siku',
           icon: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
+        },
+        {
+          id: 'quick_announcements',
+          label: 'Matangazo ya Haraka',
+          icon: <Send className="w-4 h-4 shrink-0" />,
         },
         {
           id: 'announcement_studio',
@@ -352,11 +403,6 @@ const MainShell: React.FC = () => {
     });
   }
 
-  const handleSelectNav = (tab: NavTab) => {
-    setActiveTab(tab);
-    setMobileMenuOpen(false);
-  };
-
   return (
     <div className="min-h-screen bg-[#F3F6FB] flex overflow-x-hidden">
       {/* Desktop Sidebar — Deep UDOM Royal Academic Navy */}
@@ -422,19 +468,29 @@ const MainShell: React.FC = () => {
               </p>
               {group.items.map((item) => {
                 const active = activeTab === item.id;
+                const locked = reportCompliance.isLocked && item.id !== 'reports';
                 return (
                   <button
                     key={item.id}
                     type="button"
+                    disabled={locked}
                     onClick={() => handleSelectNav(item.id)}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[38px] text-xs font-medium rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-blue-600 text-white font-semibold shadow-sm'
-                        : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                    title={
+                      locked
+                        ? 'Kamilisha ripoti za siku zilizobaki kwanza'
+                        : item.label
+                    }
+                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[38px] text-xs font-medium rounded-xl transition-all whitespace-nowrap ${
+                      locked
+                        ? 'text-slate-500 opacity-55 cursor-not-allowed'
+                        : active
+                          ? 'bg-blue-600 text-white font-semibold shadow-sm cursor-pointer'
+                          : 'text-slate-300 hover:bg-white/[0.08] hover:text-white cursor-pointer'
                     }`}
                   >
                     <span className={active ? 'text-amber-300' : 'text-slate-400'}>{item.icon}</span>
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate flex-1 text-left">{item.label}</span>
+                    {locked && <Lock className="w-3 h-3 shrink-0 text-amber-300/70" />}
                   </button>
                 );
               })}
@@ -622,7 +678,7 @@ const MainShell: React.FC = () => {
           >
             {(
               [
-                ['directives', 'Matangazo'],
+                ['quick_announcements', 'Haraka (WA)'],
                 ['announcement_studio', 'Studio ya Barua'],
                 ['meetings', 'Vikao'],
                 ['reports', 'Ripoti'],
@@ -690,6 +746,13 @@ const MainShell: React.FC = () => {
         </header>
 
         <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto min-w-0">
+          <MandatoryReportGateBanner
+            compliance={reportCompliance}
+            onSelectMissingDate={(dateKey) => {
+              setActiveTab('reports');
+              setForcedReportDateKey(dateKey);
+            }}
+          />
           <Suspense fallback={<TabLoadingFallback />}>
             {activeTab === 'overview' && (
               <OverviewDashboard
@@ -703,6 +766,12 @@ const MainShell: React.FC = () => {
               />
             )}
             {activeTab === 'directives' && <DirectivesWhatsAppView />}
+            {activeTab === 'quick_announcements' && (
+              <QuickAnnouncementsView
+                aiPrefill={aiQuickPrefill}
+                onConsumeAiPrefill={handleConsumeAiQuickPrefill}
+              />
+            )}
             {activeTab === 'announcement_studio' && (
               <OfficialAnnouncementStudio
                 prefillDraft={meetingStudioPrefill}
@@ -724,6 +793,8 @@ const MainShell: React.FC = () => {
               <MonthlyReportsView
                 aiPrefillReport={aiReportPrefill}
                 onConsumeAiPrefill={handleConsumeAiReportPrefill}
+                forcedDateKey={forcedReportDateKey}
+                onConsumeForcedDate={handleConsumeForcedReportDate}
                 onOpenAnnouncementStudio={(prefill) => {
                   if (prefill.officeId) {
                     setPreviewOfficeId(prefill.officeId);
@@ -764,6 +835,14 @@ const MainShell: React.FC = () => {
         onNavigate={handleSelectNav}
         onApplyReportDraft={(draft) => setAiReportPrefill(draft)}
         onApplyAnnouncementDraft={handleApplyAiAnnouncementDraft}
+        onApplyQuickAnnouncementDraft={(draft) =>
+          setAiQuickPrefill({
+            id: Date.now(),
+            title: draft.title,
+            paragraphs: draft.paragraphs,
+            instructionsAndDeadlines: draft.instructionsAndDeadlines,
+          })
+        }
         onApplyPosterDraft={(draft) => setAiPosterPrefill(draft)}
         onOpenProfile={() => setShowProfileModal(true)}
       />

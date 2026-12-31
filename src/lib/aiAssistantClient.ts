@@ -195,6 +195,14 @@ export interface AiAnnouncementDraftResult {
   usedLocalFallback?: boolean;
 }
 
+export interface AiQuickAnnouncementDraftResult {
+  title: string;
+  paragraphs: string[];
+  instructionsAndDeadlines: string;
+  clarificationQuestion?: string;
+  usedLocalFallback?: boolean;
+}
+
 async function fetchJsonWithTimeout<T>(
   url: string,
   body: Record<string, unknown>,
@@ -346,6 +354,53 @@ export async function draftAnnouncementWithUdosoAi(params: {
   };
 }
 
+export async function draftQuickAnnouncementWithUdosoAi(params: {
+  instruction: string;
+  officeLabel: string;
+  dateFormatted: string;
+  leaderName: string;
+  leaderTitle: string;
+  training: AiTrainingFields;
+  apiBaseUrl?: string;
+}): Promise<AiQuickAnnouncementDraftResult> {
+  const apiBase = resolveVoiceApiBaseUrl(params.apiBaseUrl);
+  if (apiBase !== null) {
+    const remote = await fetchJsonWithTimeout<AiQuickAnnouncementDraftResult>(
+      `${apiBase}/api/ai/assistant`,
+      {
+        mode: 'quick_announcement',
+        prompt: params.instruction.slice(0, 2400),
+        dateLabel: params.dateFormatted,
+        leaderName: params.leaderName,
+        leaderTitle: params.leaderTitle,
+        officeName: params.officeLabel,
+        adminRules: buildCompactAiRulesSummary(params.training, 'announcement'),
+      },
+      15000,
+    );
+    if (remote?.title && Array.isArray(remote.paragraphs) && remote.paragraphs.length > 0) {
+      return {
+        title: remote.title,
+        paragraphs: remote.paragraphs,
+        instructionsAndDeadlines: remote.instructionsAndDeadlines || '',
+        clarificationQuestion: remote.clarificationQuestion,
+        usedLocalFallback: false,
+      };
+    }
+  }
+  const local = buildLocalAnnouncementDraft({
+    instruction: params.instruction,
+    docType: 'tangazo',
+    officeName: params.officeLabel,
+  });
+  return {
+    title: local.title,
+    paragraphs: local.paragraphs,
+    instructionsAndDeadlines: '',
+    usedLocalFallback: true,
+  };
+}
+
 export async function transcribeShortAudio(params: {
   audioBlob: Blob;
   language?: AiLanguageMode;
@@ -417,8 +472,8 @@ export async function speakWithStudioAiVoice(params: {
   const voiceName = voicePersonaForGender(params.gender);
   const styleHint =
     params.gender === 'female'
-      ? 'Speak warmly, clearly, naturally and respectfully like a professional Tanzanian female executive advisor.'
-      : 'Speak calmly, clearly, warmly and authoritatively like a professional Tanzanian male executive advisor.';
+      ? 'Maintain one exact steady, clear, medium-pitch professional Tanzanian female executive voice — no pitch drift, no breathiness, consistent volume and calm even pace.'
+      : 'Maintain one exact steady, clear, medium-pitch professional Tanzanian male executive voice — never heavy booming bass, no pitch drift, consistent volume and calm even pace.';
 
   const apiBase = resolveVoiceApiBaseUrl(params.apiBaseUrl);
   if (apiBase !== null) {
@@ -427,7 +482,7 @@ export async function speakWithStudioAiVoice(params: {
       id: `ai_live_${Date.now()}_${idx}`,
       text,
       styleHint,
-      pauseAfterMs: idx < parts.length - 1 ? 180 : 0,
+      pauseAfterMs: idx < parts.length - 1 ? 140 : 0,
     }));
 
     let fellBack = false;
@@ -489,8 +544,8 @@ function speakBrowserFallbackSwahili(
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'sw-TZ';
-    utter.rate = 0.96;
-    utter.pitch = gender === 'female' ? 1.12 : 0.88;
+    utter.rate = 0.98;
+    utter.pitch = gender === 'female' ? 1.02 : 0.96;
     const voices = window.speechSynthesis.getVoices();
     const swVoice = voices.find((v) => v.lang.toLowerCase().startsWith('sw'));
     if (swVoice) utter.voice = swVoice;

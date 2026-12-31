@@ -1,4 +1,12 @@
-import { GoogleGenAI, Modality, ThinkingLevel, Type, type FunctionDeclaration } from '@google/genai';
+import {
+  EndSensitivity,
+  GoogleGenAI,
+  Modality,
+  StartSensitivity,
+  ThinkingLevel,
+  Type,
+  type FunctionDeclaration,
+} from '@google/genai';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -7,6 +15,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   buildLiveVoiceSystemInstruction,
   detectSwahiliOrEnglish,
+  getConsistentVoiceToneDirective,
   getTanzaniaTimeContext,
   UDOSO_AI_ALLOWED_TABS,
   UDOSO_AI_SYSTEM_FACTS,
@@ -60,18 +69,12 @@ function setCachedPcm(key: string, buf: Buffer): void {
 }
 
 function buildMentorSpeechStyle(voiceName: string, styleHint?: string): string {
-  const personaTone =
-    voiceName === 'Kore'
-      ? 'Warm, poised, articulate Tanzanian female mentor speaking softly and clearly like an attentive human coach'
-      : voiceName === 'Zephyr'
-        ? 'Gentle, empathetic, natural East African female guide speaking warmly and calmly'
-        : voiceName === 'Puck'
-          ? 'Friendly, clear, approachable Tanzanian male system creator speaking naturally like a trusted colleague'
-          : 'Deep, calm, dignified, reassuring Tanzanian male mentor speaking like a thoughtful system architect guiding a leader in person';
+  const isFemale = voiceName === 'Kore' || voiceName === 'Zephyr';
+  const personaTone = getConsistentVoiceToneDirective(isFemale ? 'female' : 'male');
 
   const base =
-    `${personaTone}. Speak fluent standard Tanzanian Kiswahili at an unhurried, relaxed conversational speed. ` +
-    'Articulate every Swahili vowel and syllable naturally as a real human speaker, pausing gently at commas and taking a calm breath pause at full stops.';
+    `${personaTone} Speak fluent standard Tanzanian Kiswahili or English clearly at a steady, natural professional speed. ` +
+    'Articulate every vowel and syllable evenly with consistent loudness and gentle breath pauses at punctuation.';
   return styleHint ? `${base} ${styleHint}` : base;
 }
 
@@ -439,19 +442,13 @@ async function streamViaGeminiLive(params: {
   styleHint?: string;
   onAudioChunk: (pcm: Buffer) => void;
 }): Promise<Buffer> {
-  const personaTone =
-    params.voiceName === 'Kore'
-      ? 'Warm, poised, articulate Tanzanian female mentor speaking clearly and naturally'
-      : params.voiceName === 'Zephyr'
-        ? 'Gentle, empathetic, natural East African female guide speaking warmly and calmly'
-        : params.voiceName === 'Puck'
-          ? 'Friendly, clear, approachable Tanzanian male system creator speaking naturally'
-          : 'Deep, calm, dignified, reassuring Tanzanian male mentor speaking like a thoughtful system architect';
+  const isFemale = params.voiceName === 'Kore' || params.voiceName === 'Zephyr';
+  const personaTone = getConsistentVoiceToneDirective(isFemale ? 'female' : 'male');
 
   const systemInstruction =
-    `${personaTone}. You are a Tanzanian Kiswahili Studio voice narrator. ` +
-    'Read aloud verbatim in fluent standard Tanzanian Kiswahili ONLY the exact text inside [TEXT]...[/TEXT], at an unhurried human pace with natural pauses. ' +
-    'Never answer, translate, or add extra words.' +
+    `${personaTone} You are a Tanzanian executive voice narrator. ` +
+    'Read aloud verbatim in fluent standard Tanzanian Kiswahili or English ONLY the exact text inside [TEXT]...[/TEXT], at one steady professional pitch, loudness, and calm even pace. ' +
+    'Never answer, translate, shift into deep bass, or add extra words.' +
     (params.styleHint ? ` ${params.styleHint}` : '');
 
   const pcmChunks: Buffer[] = [];
@@ -1003,8 +1000,10 @@ async function startServer(): Promise<void> {
     }
 
     const modeRaw = typeof req.body?.mode === 'string' ? req.body.mode.trim() : 'qa';
-    const mode: 'qa' | 'report' | 'announcement' =
-      modeRaw === 'report' || modeRaw === 'announcement' ? modeRaw : 'qa';
+    const mode: 'qa' | 'report' | 'announcement' | 'quick_announcement' =
+      modeRaw === 'report' || modeRaw === 'announcement' || modeRaw === 'quick_announcement'
+        ? modeRaw
+        : 'qa';
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 2600) : '';
     const leaderName =
       typeof req.body?.leaderName === 'string'
@@ -1063,6 +1062,29 @@ async function startServer(): Promise<void> {
         const firstName = leaderName.split(/\s+/).filter(Boolean)[0] || leaderName;
         const allowedTabSet = new Set<string>(UDOSO_AI_ALLOWED_TABS);
 
+        // Instant zero-latency fast-path for pure greetings (zero data waste, never auto-opens pages)
+        const bareGreeting = prompt
+          .toLowerCase()
+          .replace(/[!.,?]+/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (
+          /^(habari|habari za (asubuhi|mchana|jioni|usiku|leo)|mambo|mambo vipi|salama|shikamoo|hujambo|hamjambo|salamu|hello|hi|hey|good (morning|afternoon|evening)|how are you)(\s+ai|\s+rafiki|\s+ndugu|\s+mkuu)?$/.test(
+            bareGreeting,
+          )
+        ) {
+          const isEnGreeting =
+            effectiveLang === 'en' || /^(hello|hi|hey|good |how are you)/.test(bareGreeting);
+          res.json({
+            answer: isEnGreeting
+              ? `${tz.greetingEn} ${firstName}! It is ${tz.time24} in Tanzania. How may I assist you today, or what would you like me to guide you through?`
+              : `${tz.greetingSw} ${firstName}! Sasa ni ${tz.spokenTimeSw} kwa muda wa Tanzania. Karibu — ungependa nikusaidie nini leo au nikuelekeze kuhusu kitu gani?`,
+            needsClarification: false,
+            steps: [],
+          });
+          return;
+        }
+
         const personaDesc =
           voiceGender === 'female'
             ? 'Your voice and personality: a warm, sharp, respectful Tanzanian female colleague and trusted advisor. Never use romantic terms like "mpenzi" or "dear".'
@@ -1077,12 +1099,13 @@ async function startServer(): Promise<void> {
 
         const actionInstruction = [
           'REAL ACTION EXECUTION & ANTI-HALLUCINATION RULE (USE THESE EXACT JSON FIELDS):',
+          '- Set actionType="create_quick_announcement" whenever the user asks for a quick WhatsApp / messaging announcement (tangazo la haraka, bila muhuri, TZTZTZTZTZ). Also populate docTitle, docParagraphs (2 to 4 crisp formal paragraphs), and instructionsAndDeadlines.',
           '- Set actionType="create_poster" whenever the user asks to create/prepare/make a poster (bango, poster, kadi, holiday/Christmas/New Year poster, birthday/congratulations/appreciation card). Also populate posterMode ("holiday" or "congrats"), occasionType ("birthday", "congratulations", "appreciation"), recipientName, recipientRole, headline, message, and optional holidayThemeId ("midnight_gold", "emerald_gold", "burgundy_gold").',
-          '- Set actionType="create_announcement" whenever the user asks to write/prepare an official announcement (tangazo) or official letter (barua). Also populate docType ("tangazo" or "barua"), docTitle, and docParagraphs (3 to 5 crisp formal paragraphs).',
-          '- Set actionType="create_report" whenever the user asks to write/log/prepare a daily report (ripoti ya kila siku / tukio). Also populate reportTukio, reportUtekelezaji, and reportHatua (from the 19 approved statuses).',
+          '- Set actionType="create_announcement" whenever the user asks to write/prepare an official stamped announcement (tangazo rasmi) or official letter (barua). Also populate docType ("tangazo" or "barua"), docTitle, and docParagraphs (3 to 5 crisp formal paragraphs).',
+          '- Set actionType="create_report" whenever the user asks to write/log/prepare a daily report (ripoti ya kila siku / tukio). Also populate reportTukio, reportUtekelezaji, and reportHatua (prefer PDF official statuses: IMEKAMILIKA, UTEKELEZAJI UNAENDELEA, KWA TAARIFA, IMEPELEKWA KWA MAMLAKA HUSIKA, INASUBIRI MAAMUZI).',
           '- Set actionType="open_profile" if they ask to open their profile/photo/signature.',
-          '- Set actionType="navigate" with suggestedTab whenever you answer about or direct them to a specific portal page.',
-          '- Otherwise set actionType="none".',
+          '- Set actionType="navigate" with suggestedTab ONLY when the leader EXPLICITLY asks to open, go to, show, or take them to a page (e.g., "fungua", "nipeleke", "onyesha", "open", "go to"). NEVER navigate on greetings ("habari", "mambo", "hello"), small talk, or general questions!',
+          '- Otherwise ALWAYS set actionType="none". Greet respectfully first, answer clearly, and ask what help or guidance they need.',
           '- NEVER say you prepared/created a poster, announcement, letter, or report unless you actually set the matching actionType and fields!',
         ].join('\n');
 
@@ -1117,7 +1140,7 @@ async function startServer(): Promise<void> {
           model: 'gemini-3.5-flash-lite',
           input: inputText,
           system_instruction: systemInstruction,
-          generation_config: { thinking_level: 'minimal', max_output_tokens: 520 },
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 420 },
           store: false,
           response_format: {
             type: 'text',
@@ -1139,6 +1162,7 @@ async function startServer(): Promise<void> {
                   enum: [
                     'none',
                     'navigate',
+                    'create_quick_announcement',
                     'create_poster',
                     'create_announcement',
                     'create_report',
@@ -1155,6 +1179,7 @@ async function startServer(): Promise<void> {
                 docType: { type: 'string' },
                 docTitle: { type: 'string' },
                 docParagraphs: { type: 'array', items: { type: 'string' } },
+                instructionsAndDeadlines: { type: 'string' },
                 reportTukio: { type: 'string' },
                 reportUtekelezaji: { type: 'string' },
                 reportHatua: { type: 'string' },
@@ -1184,6 +1209,9 @@ async function startServer(): Promise<void> {
           /bango|poster|kadi|krismasi|christmas|mwaka mpya|new year|birthday|pongezi/.test(
             promptLower,
           );
+        const looksLikeQuickDocRequest =
+          /andaa|tengeneza|niandalie|andika|create|make|prepare|draft|write/.test(promptLower) &&
+          /haraka|whatsapp|bila muhuri|tztz|quick notice|quick announcement/.test(promptLower);
         const looksLikeDocRequest =
           /andaa|tengeneza|niandalie|andika|create|make|prepare|draft|write/.test(promptLower) &&
           /tangazo|barua|letter|announcement|notice/.test(promptLower);
@@ -1229,6 +1257,27 @@ async function startServer(): Promise<void> {
             message: cleanOut(parsed.message) || cleanOut(parsed.answer) || undefined,
             holidayThemeId,
           };
+        } else if (
+          actType === 'create_quick_announcement' ||
+          (isUnsetAction && looksLikeQuickDocRequest)
+        ) {
+          const paragraphs = Array.isArray(parsed.docParagraphs)
+            ? parsed.docParagraphs.slice(0, 6).map((p) => cleanOut(p)).filter(Boolean)
+            : [];
+          const docTitle = cleanOut(parsed.docTitle) || 'TAARIFA RASMI';
+          if (paragraphs.length === 0 && cleanOut(parsed.answer)) {
+            paragraphs.push(cleanOut(parsed.answer));
+          }
+          if (docTitle && paragraphs.length > 0) {
+            validatedAction = {
+              type: 'create_quick_announcement',
+              tab: 'quick_announcements',
+              label: suggestedTabLabel || 'Matangazo ya Haraka',
+              title: docTitle,
+              paragraphs,
+              instructionsAndDeadlines: cleanOut(parsed.instructionsAndDeadlines) || '',
+            };
+          }
         } else if (
           actType === 'create_announcement' ||
           (isUnsetAction && looksLikeDocRequest)
@@ -1352,6 +1401,57 @@ async function startServer(): Promise<void> {
           hatuaStatus: normalizedStatus,
           hatua: cleanOut(parsed.hatua) || normalizedStatus,
           clarificationQuestion: cleanOut(parsed.clarificationQuestion),
+        });
+        return;
+      }
+
+      if (mode === 'quick_announcement') {
+        const systemInstruction = [
+          'Wewe ni Msaidizi Rasmi wa AI wa kuandaa MATANGAZO YA HARAKA (WhatsApp/ujumbe — BILA muhuri, SI barua rasmi) ya UDOSO-CNMS (Chuo Kikuu cha Dodoma, 2026/2027).',
+          `Ofisi Inayotoa: ${officeName} | Tarehe: ${dateLabel || 'Leo'} | Kiongozi: ${leaderName} (${leaderTitle}).`,
+          'SHERIA KALI ZA TANGAZO LA HARAKA (WHATSAPP — SI PDF, BILA MUHURI):',
+          '- Mfumo utaweka yenyewe juu "TZTZTZTZTZ / CHUO KIKUU CHA DODOMA / NDAKI YA SAYANSI ASILIA NA HISABATI / SERIKALI YA WANAFUNZI (UDOSO) / [OFISI KWA HERUFI KUBWA] / [TAREHE]" na chini "Imetolewa na: [Viongozi & Simu]". USIANDIKE header wala footer hiyo ndani ya title/paragraphs!',
+          '- Tangazo hili linatumwa kama UJUMBE WA WHATSAPP (sio PDF), ukiwa na lugha ya Kiswahili rasmi, fasaha, yenye heshima na ushirikiano (hata likiwa la lazima — KAMWE usitumie kashfa, kejeli, dharau au vitisho).',
+          '- Tumia lebo fupi zilizo wazi kwenye instructionsAndDeadlines (mfano: "Tarehe: ... | Muda: ... | Mahali: ... | Walengwa: ... | Mwisho: ...") ili mfumo uziweke *bold* kitaaluma kwa ajili ya WhatsApp.',
+          '- Pangilia na kukuza maudhui kamilifu kwa ufasaha kutoka kwa maelezo ya kiongozi pekee: Nani anatoa, Walengwa, Nini kinatangazwa, Sababu, Hatua inayotarajiwa, Namna ya kutekeleza, Mahali, Muda na Tarehe ya Mwisho.',
+          '- Hakikisha tahajia sahihi ya Kiswahili (mf. HOSTELI, si HOSTERI). USISEME "uwepo ni wa lazima" iwapo kiongozi hakutaja kuwa ni lazima.',
+          '- USIBUNI majina, namba za simu, tarehe au maamuzi ambayo hayajatajwa. Kama jambo muhimu limekosekana, acha nafasi mfano [Tarehe] / [Ukumbi] na weka swali MOJA fupi la heshima kwenye clarificationQuestion.',
+          adminRules ? `\nMIONGOZO YA KATIBU MKUU MTENDAJI:\n${adminRules}` : '',
+          'Return ONLY clean ready-to-copy fields (no markdown symbols *, # and no meta explanations).',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: `Maelekezo ya kuandaa tangazo la haraka (WhatsApp):\n${prompt}`,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 650 },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                paragraphs: { type: 'array', items: { type: 'string' } },
+                instructionsAndDeadlines: { type: 'string' },
+                clarificationQuestion: { type: 'string' },
+              },
+              required: ['title', 'paragraphs', 'instructionsAndDeadlines', 'clarificationQuestion'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse(interaction.output_text || '{}') as Record<string, unknown>;
+        res.json({
+          title: cleanOut(parsed.title),
+          paragraphs: Array.isArray(parsed.paragraphs)
+            ? parsed.paragraphs.slice(0, 6).map((p) => cleanOut(p)).filter(Boolean)
+            : [],
+          instructionsAndDeadlines: cleanOut(parsed.instructionsAndDeadlines),
+          clarificationQuestion: cleanOut(parsed.clarificationQuestion) || undefined,
         });
         return;
       }
@@ -1579,7 +1679,7 @@ async function startServer(): Promise<void> {
               tab: {
                 type: Type.STRING,
                 description:
-                  'One of: overview, reports, announcement_studio, congrats, meetings, directives, performance, door_plaque, feedback, student_lists, admin, ai_training, watumishi_kit, research',
+                  'One of: overview, reports, quick_announcements, announcement_studio, congrats, meetings, directives, performance, door_plaque, feedback, student_lists, admin, ai_training, watumishi_kit, research',
               },
               label: {
                 type: Type.STRING,
@@ -1587,6 +1687,27 @@ async function startServer(): Promise<void> {
               },
             },
             required: ['tab'],
+          },
+        },
+        {
+          name: 'create_quick_announcement',
+          description:
+            'ACTUALLY open Matangazo ya Haraka (WhatsApp/messaging strict PDF format with TZTZTZTZTZ header & Imetolewa na: footer, NO stamp!) and fill in the ready-to-copy announcement.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Concise official announcement title.' },
+              paragraphs: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '2 to 4 crisp formal Kiswahili paragraphs (do NOT include TZTZTZTZTZ header or Imetolewa na footer).',
+              },
+              instructionsAndDeadlines: {
+                type: Type.STRING,
+                description: 'Clear instructions, venue, time, and deadline line.',
+              },
+            },
+            required: ['title', 'paragraphs'],
           },
         },
         {
@@ -1667,6 +1788,17 @@ async function startServer(): Promise<void> {
           thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           inputAudioTranscription: {},
           outputAudioTranscription: {},
+          realtimeInputConfig: {
+            automaticActivityDetection: {
+              disabled: false,
+              // Client already applies DSP band-pass + adaptive noise gate, so keep server responsive to normal voices
+              startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+              // Detect end-of-speech immediately so AI responds like a real live call
+              endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+              prefixPaddingMs: 80,
+              silenceDurationMs: 280,
+            },
+          },
           speechConfig: {
             voiceConfig: { prebuiltVoiceConfig: { voiceName } },
           },
@@ -1699,6 +1831,20 @@ async function startServer(): Promise<void> {
                   } else {
                     resultMsg = `Invalid tab "${tRaw}". Allowed tabs: ${UDOSO_AI_ALLOWED_TABS.join(', ')}.`;
                   }
+                } else if (call.name === 'create_quick_announcement') {
+                  const title = sanitizeArg(args.title) || 'TAARIFA RASMI';
+                  const paragraphs = Array.isArray(args.paragraphs)
+                    ? args.paragraphs.slice(0, 6).map((p) => sanitizeArg(p)).filter(Boolean)
+                    : [];
+                  if (paragraphs.length === 0) paragraphs.push(title);
+                  action = {
+                    type: 'create_quick_announcement',
+                    tab: 'quick_announcements',
+                    title,
+                    paragraphs,
+                    instructionsAndDeadlines: sanitizeArg(args.instructionsAndDeadlines) || '',
+                  };
+                  resultMsg = `DONE: Matangazo ya Haraka (strict PDF format with TZTZTZTZTZ & Imetolewa na:, no stamp) is now OPEN on the leader's screen with "${title}" filled in. Tell them briefly to verify the 1 or 2 authors and copy/send to WhatsApp.`;
                 } else if (call.name === 'create_poster') {
                   const posterMode = sanitizeId(args.posterMode) === 'holiday' ? 'holiday' : 'congrats';
                   const occRaw = sanitizeId(args.occasionType);
@@ -1804,13 +1950,11 @@ async function startServer(): Promise<void> {
         },
       });
 
-      safeSend({ type: 'ready', voiceName, language });
-
       const tz = getTanzaniaTimeContext();
       const greetText =
         language === 'en'
-          ? `Greet ${firstName} using the exact live Tanzania time greeting "${tz.greetingEn} ${firstName}" (it is ${tz.time24} in Tanzania right now), warmly and respectfully in one very short English sentence as a trusted UDOSO-CNMS teammate (never use romantic words), and ask what page to open or what to prepare right now.`
-          : `Msalimie ${firstName} ukitumia salamu sahihi ya muda wa Tanzania "${tz.greetingSw} ${firstName}" (sasa Tanzania ni ${tz.spokenTimeSw}), kwa heshima na uchangamfu kama rafiki wa kazi wa UDOSO-CNMS kwa sentensi moja fupi tu ya Kiswahili (usitumie neno mpenzi), na umuulize ungependa nikuandalie au nikufungulie nini sasa.`;
+          ? `Greet ${firstName} using "${tz.greetingEn} ${firstName}" warmly and respectfully in ONE very short sentence (no romantic words), and ask what help or guidance they need today. Do NOT call any tool or open any page.`
+          : `Msalimie ${firstName} kwa "${tz.greetingSw} ${firstName}" kwa heshima na uchangamfu kwa sentensi MOJA fupi tu ya Kiswahili (usitumie neno mpenzi), kisha umuulize angependa msaada gani au aelekezwe kuhusu kitu gani leo. USIFUNGUE ukurasa wowote.`;
 
       liveSession.sendClientContent({
         turns: [{ role: 'user', parts: [{ text: greetText }] }],
@@ -1837,11 +1981,14 @@ async function startServer(): Promise<void> {
           text?: string;
           adminRules?: string;
           activeTab?: string;
+          recentContext?: string;
         };
         if (msg.type === 'audio' && typeof msg.audio === 'string' && msg.audio.length > 0) {
           liveSession.sendRealtimeInput({
             audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
           });
+        } else if (msg.type === 'audioStreamEnd') {
+          liveSession.sendRealtimeInput({ audioStreamEnd: true });
         } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
           liveSession.sendClientContent({
             turns: [{ role: 'user', parts: [{ text: msg.text.trim().slice(0, 1200) }] }],
@@ -1852,6 +1999,10 @@ async function startServer(): Promise<void> {
             adminRules = msg.adminRules.trim().slice(0, 3500);
           }
           const nextTab = typeof msg.activeTab === 'string' ? msg.activeTab.trim().slice(0, 60) : activeTab;
+          const extra =
+            typeof msg.recentContext === 'string' && msg.recentContext.trim()
+              ? `${adminRules}\n\nRECENT CONVERSATION BEFORE VOICE SWITCH (CONTINUE NATURALLY):\n${msg.recentContext.trim().slice(0, 1200)}`
+              : adminRules;
           const updatedInstruction = buildLiveVoiceSystemInstruction({
             voiceGender,
             language,
@@ -1859,7 +2010,7 @@ async function startServer(): Promise<void> {
             leaderTitle,
             officeName,
             activeTab: nextTab,
-            adminRules,
+            adminRules: extra,
           });
           liveSession.sendContextUpdate({ systemInstruction: updatedInstruction });
         } else if (msg.type === 'ping') {

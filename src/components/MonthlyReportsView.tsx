@@ -131,12 +131,16 @@ export interface MonthlyReportsViewProps {
   onOpenAnnouncementStudio?: (prefill: StudioPrefillDraft) => void;
   aiPrefillReport?: AiReportPrefillPayload | null;
   onConsumeAiPrefill?: () => void;
+  forcedDateKey?: string | null;
+  onConsumeForcedDate?: () => void;
 }
 
 export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   onOpenAnnouncementStudio,
   aiPrefillReport,
   onConsumeAiPrefill,
+  forcedDateKey,
+  onConsumeForcedDate,
 }) => {
   const {
     firebaseUser,
@@ -474,6 +478,20 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
     );
     onConsumeAiPrefill?.();
   }, [aiPrefillReport, onConsumeAiPrefill]);
+
+  useEffect(() => {
+    if (!forcedDateKey) return;
+    setActiveTab('daily');
+    setEditingLog(null);
+    if (/^\d{4}-\d{2}/.test(forcedDateKey)) {
+      setMonthKey(forcedDateKey.slice(0, 7));
+    }
+    setDateKey(forcedDateKey);
+    setFeedback(
+      `Umechagua tarehe ${formatDisplayDateFromIso(forcedDateKey)}. Jaza tukio la siku hii au weka alama ya "Hakuna kilichofanyika" kisha hifadhi.`,
+    );
+    onConsumeForcedDate?.();
+  }, [forcedDateKey, onConsumeForcedDate]);
 
   useEffect(() => {
     if (!rangeEnabled || !firebaseUser || !userAccount?.active || !rangeFromDate || !rangeToDate) {

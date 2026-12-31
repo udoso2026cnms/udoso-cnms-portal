@@ -47,6 +47,7 @@ import {
 } from '../lib/aiAssistantClient';
 import {
   diagnoseMicError,
+  getMicPermissionState,
   SimpleAudioRecorder,
   UdosoLiveVoiceSession,
   type LiveCallStatus,
@@ -79,6 +80,11 @@ export interface UdosoAiAssistantProps {
     paragraphs: string[];
     docType: 'tangazo' | 'barua';
   }) => void;
+  onApplyQuickAnnouncementDraft: (draft: {
+    title: string;
+    paragraphs: string[];
+    instructionsAndDeadlines?: string;
+  }) => void;
   onApplyPosterDraft: (draft: AiPosterPrefillPayload) => void;
   onOpenProfile: () => void;
 }
@@ -109,6 +115,7 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
   onNavigate,
   onApplyReportDraft,
   onApplyAnnouncementDraft,
+  onApplyQuickAnnouncementDraft,
   onApplyPosterDraft,
   onOpenProfile,
 }) => {
@@ -140,6 +147,8 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveMicLevel, setLiveMicLevel] = useState(0);
+  const [liveVoiceActive, setLiveVoiceActive] = useState(false);
+  const [micPermissionState, setMicPermissionState] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown');
   const [liveTranscripts, setLiveTranscripts] = useState<LiveTranscriptItem[]>([]);
   const [liveUsingFallback, setLiveUsingFallback] = useState(false);
 
@@ -156,8 +165,8 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
         role: 'ai',
         text:
           language === 'en'
-            ? `${tz.greetingEn} ${leaderFirstName}! It is ${tz.time24} in Tanzania. Tap "Live" to talk like teammates, or ask me to open a page, create a poster, draft a notice/letter, or prepare your daily report!`
-            : `${tz.greetingSw} ${leaderFirstName}! Sasa ni ${tz.spokenTimeSw} kwa muda wa Tanzania. Bonyeza "Live" tuongee moja kwa moja, au niambie nikuandalie bango, tangazo, barua, ripoti, au nikufungulie ukurasa wowote!`,
+            ? `${tz.greetingEn} ${leaderFirstName}! It is ${tz.time24} in Tanzania. How may I assist you today, or what would you like me to guide you through?`
+            : `${tz.greetingSw} ${leaderFirstName}! Sasa ni ${tz.spokenTimeSw} kwa muda wa Tanzania. Karibu — ungependa nikusaidie nini leo au nikuelekeze kuhusu kitu gani?`,
       },
     ];
   });
@@ -235,6 +244,11 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
       })
       .catch(() => {});
     setLanguage(getSavedAiLanguage(userAccount?.leaderId));
+    getMicPermissionState()
+      .then((st) => {
+        if (!cancelled) setMicPermissionState(st);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
       window.clearInterval(tick);
@@ -267,6 +281,19 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
           posterMode === 'holiday'
             ? 'Poster ya Sikukuu imewekwa kwenye Studio!'
             : 'Bango limeandaliwa na kufunguliwa kwenye Studio!';
+        setLastActionBanner(label);
+        setIsMinimized(true);
+        return label;
+      }
+
+      if (action.type === 'create_quick_announcement' && action.title && action.paragraphs?.length) {
+        onApplyQuickAnnouncementDraft({
+          title: action.title,
+          paragraphs: action.paragraphs,
+          instructionsAndDeadlines: action.instructionsAndDeadlines,
+        });
+        onNavigate('quick_announcements');
+        const label = 'Tangazo la Haraka (WhatsApp) limewekwa tayari!';
         setLastActionBanner(label);
         setIsMinimized(true);
         return label;
@@ -317,6 +344,7 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
         const tabNames: Partial<Record<NavTab, string>> = {
           overview: 'Dashibodi Kuu',
           reports: 'Ripoti za Kila Siku',
+          quick_announcements: 'Matangazo ya Haraka',
           announcement_studio: 'Studio ya Tangazo',
           congrats: 'Poster & Pongezi',
           meetings: 'Vikao & Agenda',
@@ -338,7 +366,14 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
 
       return undefined;
     },
-    [onApplyAnnouncementDraft, onApplyPosterDraft, onApplyReportDraft, onNavigate, onOpenProfile],
+    [
+      onApplyAnnouncementDraft,
+      onApplyPosterDraft,
+      onApplyQuickAnnouncementDraft,
+      onApplyReportDraft,
+      onNavigate,
+      onOpenProfile,
+    ],
   );
 
   useEffect(() => {
@@ -506,12 +541,22 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
   const startLiveCall = async (opts?: {
     genderOverride?: VoiceGender;
     langOverride?: AiLanguageMode;
+    preserveTranscript?: boolean;
   }) => {
     stopDictation(true);
     stopStudioAiVoice();
+    const recentSummary = opts?.preserveTranscript
+      ? liveTranscripts
+          .slice(-4)
+          .map((t) => `${t.role === 'user' ? leaderFirstName : 'AI'}: ${t.text}`)
+          .join('\n')
+      : '';
     stopLiveCall();
     setLiveError(null);
-    setLiveTranscripts([]);
+    if (!opts?.preserveTranscript) {
+      setLiveTranscripts([]);
+    }
+    setLiveVoiceActive(false);
     liveUserBufRef.current = '';
     liveAiBufRef.current = '';
 
@@ -529,13 +574,18 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
       officeName: currentOffice?.name || 'UDOSO-CNMS',
       activeTab,
       adminRules: buildCompactAiRulesSummary(training, 'qa'),
+      recentContext: recentSummary || undefined,
       onStatusChange: (status, detail) => {
         setLiveStatus(status);
+        if (status === 'listening' || status === 'speaking') {
+          setMicPermissionState('granted');
+        }
         if (status === 'error' && detail) {
           setLiveError(detail);
         }
       },
       onMicLevel: (lvl) => setLiveMicLevel(lvl),
+      onVoiceGateChange: (active) => setLiveVoiceActive(active),
       onInputTranscript: (txt) => {
         liveAiBufRef.current = '';
         appendLiveTranscript('user', txt);
@@ -716,7 +766,7 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
     setVoiceGender(nextGender);
     saveVoiceGenderPreference(userAccount?.leaderId, nextGender);
     if (mode === 'live' && (liveStatus === 'listening' || liveStatus === 'speaking')) {
-      void startLiveCall({ genderOverride: nextGender });
+      void startLiveCall({ genderOverride: nextGender, preserveTranscript: true });
       return;
     }
     const intro =
@@ -736,7 +786,7 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
     setLanguage(nextLang);
     saveAiLanguagePreference(userAccount?.leaderId, nextLang);
     if (mode === 'live' && (liveStatus === 'listening' || liveStatus === 'speaking')) {
-      void startLiveCall({ langOverride: nextLang });
+      void startLiveCall({ langOverride: nextLang, preserveTranscript: true });
     }
   };
 
@@ -1214,12 +1264,48 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
                 <p className="text-xs text-slate-600 leading-relaxed">
                   {isLiveActive
                     ? language === 'en'
-                      ? 'Speak naturally in English or Kiswahili — interrupt anytime.'
-                      : 'Zungumza kwa Kiswahili au Kiingereza — unaweza kumkatisha muda wowote.'
-                    : language === 'en'
-                      ? 'Tap the circle above to start a real-time voice call in English or Kiswahili.'
-                      : 'Bonyeza duara hilo juu kuanza mazungumzo ya sauti ya moja kwa moja kwa Kiswahili au Kiingereza.'}
+                      ? 'Smart noise filtering is active — speak naturally and AI replies as soon as you pause.'
+                      : 'Uchujaji wa makelele umewashwa — ongea kwa utulivu, AI itakujibu mara tu utakapomaliza.'
+                    : micPermissionState === 'granted'
+                      ? language === 'en'
+                        ? 'Microphone ready (already approved). Tap above to start talking.'
+                        : 'Maiki ipo tayari (imesharuhusiwa). Bonyeza duara hilo juu kuanza.'
+                      : language === 'en'
+                        ? 'Tap above once to allow your mic and start a real-time voice call.'
+                        : 'Bonyeza duara hilo juu mara moja kuruhusu maiki na kuanza mazungumzo ya live.'}
                 </p>
+                {isLiveActive && (
+                  <p
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                      liveVoiceActive
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : liveStatus === 'speaking'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-slate-200/80 text-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        liveVoiceActive
+                          ? 'bg-emerald-600 animate-pulse'
+                          : liveStatus === 'speaking'
+                            ? 'bg-amber-600 animate-pulse'
+                            : 'bg-slate-500'
+                      }`}
+                    />
+                    {liveStatus === 'speaking'
+                      ? language === 'en'
+                        ? `Speaking (${voiceGender === 'female' ? 'Female' : 'Male'} voice only)`
+                        : `Inajibu (${voiceGender === 'female' ? 'Sauti ya kike pekee' : 'Sauti ya kiume pekee'})`
+                      : liveVoiceActive
+                        ? language === 'en'
+                          ? 'Capturing your voice clearly'
+                          : 'Inasikia sauti yako vizuri'
+                        : language === 'en'
+                          ? 'Filtering background noise...'
+                          : 'Inachuja makelele ya pembeni...'}
+                  </p>
+                )}
               </div>
 
               {/* Call controls */}

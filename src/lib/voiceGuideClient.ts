@@ -192,8 +192,32 @@ export class SwahiliVoicePlayer {
     if (!this.audioCtx || this.audioCtx.state === 'closed') {
       this.audioCtx = new Ctor();
       this.masterGain = this.audioCtx.createGain();
-      this.masterGain.gain.value = 1;
-      this.masterGain.connect(this.audioCtx.destination);
+      this.masterGain.gain.value = 1.05;
+      // Studio broadcast voice stabilizer to eliminate bass booms and volume drift
+      const hp = this.audioCtx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 95;
+      hp.Q.value = 0.707;
+      const ls = this.audioCtx.createBiquadFilter();
+      ls.type = 'lowshelf';
+      ls.frequency.value = 220;
+      ls.gain.value = -3;
+      const eq = this.audioCtx.createBiquadFilter();
+      eq.type = 'peaking';
+      eq.frequency.value = 2600;
+      eq.Q.value = 1.0;
+      eq.gain.value = 1.8;
+      const comp = this.audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -20;
+      comp.knee.value = 12;
+      comp.ratio.value = 5;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.12;
+      this.masterGain.connect(hp);
+      hp.connect(ls);
+      ls.connect(eq);
+      eq.connect(comp);
+      comp.connect(this.audioCtx.destination);
     }
     if (this.audioCtx.state === 'suspended') {
       void this.audioCtx.resume().catch(() => {});
@@ -268,8 +292,9 @@ export class SwahiliVoicePlayer {
     staticKey: string,
     signal?: AbortSignal,
   ): Promise<CachedAudioSamples | null> {
+    // STRICT gender lock: NEVER fall back from Female (Kore) to Male (Charon) or vice versa!
     const bundledCandidates: Array<'Charon' | 'Kore'> =
-      voiceName === 'Kore' || voiceName === 'Zephyr' ? ['Kore', 'Charon'] : ['Charon', 'Kore'];
+      voiceName === 'Kore' || voiceName === 'Zephyr' ? ['Kore'] : ['Charon'];
 
     for (const packVoice of bundledCandidates) {
       try {
@@ -295,9 +320,9 @@ export class SwahiliVoicePlayer {
       voiceName === 'Puck'
         ? ['Puck', 'Charon']
         : voiceName === 'Zephyr'
-          ? ['Zephyr', 'Kore', 'Charon']
+          ? ['Zephyr', 'Kore']
           : voiceName === 'Kore'
-            ? ['Kore', 'Charon']
+            ? ['Kore']
             : ['Charon'];
 
     for (const candidate of candidateVoices) {

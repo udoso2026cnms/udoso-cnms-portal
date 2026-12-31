@@ -32,6 +32,7 @@ import type { DailyActivityLog, DirectiveAnnouncement, MonthlyReport } from '../
 export type NavTab =
   | 'overview'
   | 'directives'
+  | 'quick_announcements'
   | 'announcement_studio'
   | 'meetings'
   | 'reports'
@@ -194,10 +195,17 @@ export const OverviewDashboard: React.FC<OverviewProps> = ({
       accent: 'bg-emerald-50 text-emerald-700',
     },
     {
+      tab: 'quick_announcements',
+      title: 'Matangazo ya Haraka',
+      desc: 'Muundo rasmi wa WhatsApp (TZTZTZTZTZ & Imetolewa na: bila muhuri) wenye ukaguzi wa AI.',
+      icon: <Megaphone className="w-5 h-5" />,
+      accent: 'bg-amber-50 text-amber-800',
+    },
+    {
       tab: 'announcement_studio',
       title: 'Studio ya Tangazo & Barua',
       desc: 'Andika tangazo au barua rasmi yenye nembo, sahihi, muhuri na pakua PDF/Word.',
-      icon: <Megaphone className="w-5 h-5" />,
+      icon: <FileText className="w-5 h-5" />,
       accent: 'bg-indigo-50 text-indigo-700',
     },
     {
