@@ -1369,8 +1369,8 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
                   </p>
                   <p className="text-[10.5px] text-amber-900">
                     {language === 'en'
-                      ? 'Press Publish in AI Studio, then paste the published URL in Admin → Anuani ya Seva ya Sauti ya AI.'
-                      : 'Kwa GitHub Pages: bonyeza Publish ndani ya AI Studio, kisha weka link yake kwenye Admin & Nembo Kuu → Anuani ya Seva ya Sauti ya AI.'}
+                      ? 'Deploy your GitHub backend (e.g., Render free plan with GEMINI_API_KEY), then paste its URL in Admin → Anuani ya Seva ya Sauti ya AI.'
+                      : 'Washa seva yako moja kwa moja kutoka GitHub (mf. Render bure ukiweka GEMINI_API_KEY), kisha bandika link yake kwenye Admin & Nembo Kuu → Anuani ya Seva ya Sauti ya AI.'}
                   </p>
                 </div>
               )}

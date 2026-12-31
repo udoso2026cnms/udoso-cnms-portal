@@ -1018,18 +1018,18 @@ export const AdminVaultView: React.FC = () => {
                           ok: true,
                           message: data.geminiVoiceConfigured
                             ? `Imeunganishwa vizuri (${target})! Sauti halisi ya Kiswahili na Live zipo hewani.`
-                            : `Seva imepatikana (${target}), lakini ufunguo wa sauti ya AI haujawekwa.`,
+                            : `Seva imepatikana (${target}), lakini GEMINI_API_KEY haijawekwa kwenye mipangilio ya seva hiyo.`,
                         });
                       } else {
                         setVoiceUrlTestResult({
                           ok: false,
-                          message: `Imeshindikana (${res.status}) kwenye ${target}. Bonyeza Publish ndani ya AI Studio kisha weka link sahihi ya seva iliyo hewani.`,
+                          message: `Imeshindikana (${res.status}) kwenye ${target}. Hakikisha seva ya GitHub (mf. Render) iko hewani na link iko sahihi.`,
                         });
                       }
                     } catch {
                       setVoiceUrlTestResult({
                         ok: false,
-                        message: `Seva haikujibu kwenye ${target}. Hakikisha umebonyeza Publish na link iko sahihi.`,
+                        message: `Seva haikujibu kwenye ${target}. Hakikisha seva yako iko hewani na link iko sahihi.`,
                       });
                     } finally {
                       setTestingVoiceUrl(false);
@@ -1052,7 +1052,7 @@ export const AdminVaultView: React.FC = () => {
                 </div>
               )}
               <p className="text-[11px] text-slate-600 leading-relaxed">
-                GitHub Pages haina seva yake ya AI/Sauti — hivyo ili <strong>sauti halisi ya Kiswahili cha Tanzania</strong> na <strong>mazungumzo ya live</strong> vifanye kazi kwa kasi kwenye GitHub, kwanza bonyeza <strong>Publish</strong> hapa ili seva iwe hewani kisha weka anuani yake hapa, bonyeza <strong>Jaribu Seva</strong>, na uhifadhi.
+                GitHub Pages inahifadhi kurasa pekee — haiwezi kuendesha seva ya sauti ya AI. Unganisha repo yako ya GitHub kwenye huduma ya bure kama <strong>Render.com</strong> (tumia faili la <code>render.yaml</code> tuliloweka), weka <strong>GEMINI_API_KEY</strong>, kisha bandika link yake hapa, bonyeza <strong>Jaribu Seva</strong>, na uhifadhi.
               </p>
             </div>
           </div>
