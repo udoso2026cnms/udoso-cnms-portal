@@ -973,17 +973,17 @@ export const AdminVaultView: React.FC = () => {
             </div>
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Anuani ya Seva ya Ziada ya Sauti/AI (Hiari — Mfano https://seva-yako.onrender.com)
+                Anuani ya Seva ya Sauti ya AI / Live (Inahitajika Kwa GitHub Pages)
               </label>
               <input
                 type="url"
                 value={voiceApiBaseUrl}
                 onChange={(e) => setVoiceApiBaseUrl(e.target.value)}
-                placeholder="Acha wazi kama unatumia sauti zilizowekwa ndani ya GitHub Pages"
+                placeholder="Mfano: https://seva-yako-iliyo-hewani.run.app"
                 className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900"
               />
-              <p className="text-[11px] text-slate-500 mt-1">
-                Mwongozo wa sauti na maswali ya mfumo tayari vinafanya kazi moja kwa moja kwenye GitHub Pages. Ukipenda kuunganisha seva binafsi kwa maswali mapya ya nje ya mtandao, weka link yake hapa.
+              <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                GitHub Pages haina seva yake ya AI/Sauti — hivyo ili <strong>sauti halisi ya Kiswahili cha Tanzania</strong> na <strong>mazungumzo ya live</strong> vifanye kazi kwa kasi kwenye GitHub, kwanza bonyeza <strong>Publish</strong> hapa ili seva iwe hewani kisha weka anuani yake hapa na uhifadhi.
               </p>
             </div>
           </div>

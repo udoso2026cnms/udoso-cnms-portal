@@ -269,9 +269,11 @@ export interface UdosoAiAction {
 }
 
 export function getConsistentVoiceToneDirective(voiceGender: 'female' | 'male'): string {
+  const accentRule =
+    'ACCENT & PRONUNCIATION (MANDATORY): You MUST speak like a native Tanzanian (Dodoma / Dar es Salaam) Kiswahili speaker! Use pure, flat, crisp East African Swahili vowels (a, e, i, o, u) and natural Tanzanian rhythm — NEVER use a British, American, or European accent when speaking Kiswahili! When speaking English, speak with a clear, natural, educated Tanzanian / East African English accent (clear syllables, no heavy foreign slang or drawl).';
   return voiceGender === 'female'
-    ? 'CONSISTENT VOICE TONE (FEMALE / Kore): Maintain ONE exact steady, clear, medium-pitch professional Tanzanian female executive voice from the very first word to the last. Never sound breathy, whispery, shrill, overly excited, or overly deep. Keep the exact same pitch register, warmth, loudness, and calm even speaking pace on every single sentence.'
-    : 'CONSISTENT VOICE TONE (MALE / Charon): Maintain ONE exact steady, clear, medium-pitch professional Tanzanian male executive voice from the very first word to the last. Never drop into heavy booming bass, never become thin/weak or whispery, and never shift pitch between sentences. Keep the exact same pitch register, warmth, loudness, and calm even speaking pace on every single sentence.';
+    ? `CONSISTENT VOICE TONE (FEMALE / Kore): Maintain ONE exact steady, clear, medium-pitch professional Tanzanian female executive voice from the very first word to the last. Never sound breathy, whispery, shrill, overly excited, or overly deep. Keep the exact same pitch register, warmth, loudness, and calm even speaking pace on every single sentence. ${accentRule}`
+    : `CONSISTENT VOICE TONE (MALE / Charon): Maintain ONE exact steady, clear, medium-pitch professional Tanzanian male executive voice from the very first word to the last. Never drop into heavy booming bass, never become thin/weak or whispery, and never shift pitch between sentences. Keep the exact same pitch register, warmth, loudness, and calm even speaking pace on every single sentence. ${accentRule}`;
 }
 
 export function buildLiveVoiceSystemInstruction(params: {

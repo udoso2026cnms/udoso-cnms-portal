@@ -11,6 +11,9 @@ import {
 } from './aiTrainingStore';
 import { db } from './firebase';
 import {
+  clearVoiceBackendUnreachable,
+  isVoiceBackendInCooldown,
+  markVoiceBackendUnreachable,
   resolveVoiceApiBaseUrl,
   SwahiliVoicePlayer,
   type VoicePersona,
@@ -240,7 +243,7 @@ export async function askUdosoAiQa(params: {
 }): Promise<AiQaResult> {
   const apiBase = resolveVoiceApiBaseUrl(params.apiBaseUrl);
   const language: AiLanguageMode = params.language || 'auto';
-  if (apiBase !== null) {
+  if (apiBase !== null && !isVoiceBackendInCooldown(apiBase)) {
     const remote = await fetchJsonWithTimeout<AiQaResult>(
       `${apiBase}/api/ai/assistant`,
       {
@@ -255,9 +258,10 @@ export async function askUdosoAiQa(params: {
         activeTab: params.activeTab,
         adminRules: buildCompactAiRulesSummary(params.training, 'qa'),
       },
-      12000,
+      7500,
     );
     if (remote?.answer) {
+      clearVoiceBackendUnreachable();
       return {
         answer: remote.answer,
         steps: Array.isArray(remote.steps) ? remote.steps : [],
@@ -271,6 +275,9 @@ export async function askUdosoAiQa(params: {
             : undefined,
         usedLocalFallback: false,
       };
+    }
+    if (apiBase) {
+      markVoiceBackendUnreachable(apiBase);
     }
   }
   const local = answerSystemQuestionLocally(
@@ -516,7 +523,7 @@ export async function speakWithStudioAiVoice(params: {
   const ok = speakBrowserFallbackSwahili(cleanText, params.gender, () => {
     params.onStatusChange?.('idle');
   });
-  params.onStatusChange?.(ok ? 'playing' : 'idle');
+  params.onStatusChange?.(ok ? 'playing' : 'error');
 }
 
 export function stopStudioAiVoice(): void {
@@ -541,14 +548,22 @@ function speakBrowserFallbackSwahili(
 ): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   try {
+    const voices = window.speechSynthesis.getVoices();
+    const swVoice = voices.find((v) => {
+      const lang = v.lang.toLowerCase();
+      return lang === 'sw-tz' || lang === 'sw-ke' || lang.startsWith('sw');
+    });
+    // CRITICAL: NEVER let an English (en-US / en-GB) browser voice read Kiswahili aloud!
+    // That produces broken "Kiswahili cha Mwingereza". Only speak locally if a real Swahili voice exists.
+    if (!swVoice) {
+      return false;
+    }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'sw-TZ';
+    utter.lang = swVoice.lang || 'sw-TZ';
+    utter.voice = swVoice;
     utter.rate = 0.98;
     utter.pitch = gender === 'female' ? 1.02 : 0.96;
-    const voices = window.speechSynthesis.getVoices();
-    const swVoice = voices.find((v) => v.lang.toLowerCase().startsWith('sw'));
-    if (swVoice) utter.voice = swVoice;
     utter.onend = () => onDone?.();
     utter.onerror = () => onDone?.();
     window.speechSynthesis.speak(utter);

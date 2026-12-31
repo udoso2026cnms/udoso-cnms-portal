@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: 'pages'
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -24,8 +24,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
       - name: Install dependencies
-        run: npm install
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
       - name: Build app
         env:
           VITE_VOICE_API_URL: ${{ vars.VITE_VOICE_API_URL }}

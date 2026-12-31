@@ -27,6 +27,26 @@ const STATIC_HOST_RE = /\.(github\.io|gitlab\.io|netlify\.app|pages\.dev)$/i;
 export const DEFAULT_LIVE_AI_BACKEND_URL =
   'https://ais-pre-xdxuiduw6wwkialdfxbnyn-231362587335.europe-west2.run.app';
 
+let lastBackendFailAtMs = 0;
+let lastBackendFailUrl = '';
+const BACKEND_COOLDOWN_MS = 45000;
+
+export function markVoiceBackendUnreachable(baseUrl: string): void {
+  if (!baseUrl) return;
+  lastBackendFailUrl = baseUrl;
+  lastBackendFailAtMs = Date.now();
+}
+
+export function clearVoiceBackendUnreachable(): void {
+  lastBackendFailUrl = '';
+  lastBackendFailAtMs = 0;
+}
+
+export function isVoiceBackendInCooldown(baseUrl: string | null): boolean {
+  if (!baseUrl || lastBackendFailUrl !== baseUrl) return false;
+  return Date.now() - lastBackendFailAtMs < BACKEND_COOLDOWN_MS;
+}
+
 export function normalizeVoiceApiBaseUrl(raw?: string): string | null {
   const trimmed = (raw || '').trim().replace(/\/+$/, '');
   if (!trimmed) return null;
