@@ -474,7 +474,7 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
               gender,
               apiBaseUrl: branding.voiceApiBaseUrl,
               onStatusChange: (st) => {
-                if (st === 'idle' && liveFallbackActiveRef.current) {
+                if ((st === 'idle' || st === 'error') && liveFallbackActiveRef.current) {
                   window.setTimeout(listenOnce, 250);
                 }
               },
@@ -517,8 +517,9 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
         gender,
         apiBaseUrl: branding.voiceApiBaseUrl,
         onStatusChange: (st) => {
-          if (st === 'idle' || st === 'error') {
-            if (liveFallbackActiveRef.current) listenOnce();
+          if ((st === 'idle' || st === 'error') && liveFallbackActiveRef.current) {
+            setLiveStatus('listening');
+            window.setTimeout(listenOnce, 180);
           }
         },
       });
@@ -1360,11 +1361,18 @@ export const UdosoAiAssistant: React.FC<UdosoAiAssistantProps> = ({
               )}
 
               {liveUsingFallback && isLiveActive && (
-                <p className="text-[11px] text-slate-500 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-center">
-                  {language === 'en'
-                    ? 'Using fast browser voice loop mode.'
-                    : 'Inatumia mfumo mbadala wa sauti wa haraka wa kivinjari.'}
-                </p>
+                <div className="text-[11px] leading-relaxed text-amber-950 bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-center space-y-1">
+                  <p className="font-bold">
+                    {language === 'en'
+                      ? 'Live AI voice server is not connected yet (404 / offline).'
+                      : 'Seva ya Sauti ya AI bado haijaunganishwa au haijachapishwa hewani (404).'}
+                  </p>
+                  <p className="text-[10.5px] text-amber-900">
+                    {language === 'en'
+                      ? 'Press Publish in AI Studio, then paste the published URL in Admin → Anuani ya Seva ya Sauti ya AI.'
+                      : 'Kwa GitHub Pages: bonyeza Publish ndani ya AI Studio, kisha weka link yake kwenye Admin & Nembo Kuu → Anuani ya Seva ya Sauti ya AI.'}
+                  </p>
+                </div>
               )}
 
               {liveError && (

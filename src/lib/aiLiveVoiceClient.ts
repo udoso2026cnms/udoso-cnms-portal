@@ -685,13 +685,13 @@ export class UdosoLiveVoiceSession {
         this.noiseFloor = Math.min(0.035, Math.max(0.0025, this.noiseFloor * (1 - alpha) + rms * alpha));
       }
 
-      // Calibrated primary-speaker gate: passes normal close speaking voices immediately (even on quiet laptop/phone mics)
-      // while still filtering low room hum, fans, and faint distant chatter.
-      const multiplier = this.isModelSpeaking ? 3.6 : 1.95;
-      const minRms = this.isModelSpeaking ? 0.024 : 0.0075;
+      // Calibrated primary-speaker gate: guarantees normal and quiet voices on phones/laptops
+      // pass cleanly while Web Audio DSP filters (115Hz-3800Hz) cut wind, hum, and ambient hiss.
+      const multiplier = this.isModelSpeaking ? 3.4 : 1.7;
+      const minRms = this.isModelSpeaking ? 0.018 : 0.0045;
       const openThreshold = Math.max(minRms, this.noiseFloor * multiplier);
-      const holdThreshold = Math.max(0.005, this.noiseFloor * 1.45);
-      const minPeak = this.isModelSpeaking ? 0.038 : 0.016;
+      const holdThreshold = Math.max(0.003, this.noiseFloor * 1.3);
+      const minPeak = this.isModelSpeaking ? 0.028 : 0.01;
 
       const isLoudEnough = rms >= (this.speechActive ? holdThreshold : openThreshold) && peak >= minPeak;
 

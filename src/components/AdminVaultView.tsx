@@ -29,6 +29,11 @@ import {
 } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  clearVoiceBackendUnreachable,
+  DEFAULT_LIVE_AI_BACKEND_URL,
+  normalizeVoiceApiBaseUrl,
+} from '../lib/voiceGuideClient';
+import {
   BOOTSTRAP_ADMIN_EMAIL,
   DEFAULT_HEADER_BAR_COLORS,
   HEADER_BAR_PRESETS,
@@ -85,6 +90,11 @@ export const AdminVaultView: React.FC = () => {
     branding.publicPortalUrl || DEFAULT_PUBLIC_PORTAL_URL,
   );
   const [voiceApiBaseUrl, setVoiceApiBaseUrl] = useState(branding.voiceApiBaseUrl || '');
+  const [testingVoiceUrl, setTestingVoiceUrl] = useState(false);
+  const [voiceUrlTestResult, setVoiceUrlTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const [udomLogo, setUdomLogo] = useState(branding.udomLogoDataUrl || '');
   const [udosoLogo, setUdosoLogo] = useState(branding.udosoLogoDataUrl || '');
   const [headerBarColors, setHeaderBarColors] = useState<string[]>(
@@ -971,19 +981,78 @@ export const AdminVaultView: React.FC = () => {
                 QR Codes zote za Vikao na Live Presentation zitatumia anuani hii ya umma ili wanafunzi na viongozi wafungue moja kwa moja bila kuhitaji ruhusa ya ziada.
               </p>
             </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <div className="md:col-span-2 space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">
                 Anuani ya Seva ya Sauti ya AI / Live (Inahitajika Kwa GitHub Pages)
               </label>
-              <input
-                type="url"
-                value={voiceApiBaseUrl}
-                onChange={(e) => setVoiceApiBaseUrl(e.target.value)}
-                placeholder="Mfano: https://seva-yako-iliyo-hewani.run.app"
-                className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900"
-              />
-              <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                GitHub Pages haina seva yake ya AI/Sauti — hivyo ili <strong>sauti halisi ya Kiswahili cha Tanzania</strong> na <strong>mazungumzo ya live</strong> vifanye kazi kwa kasi kwenye GitHub, kwanza bonyeza <strong>Publish</strong> hapa ili seva iwe hewani kisha weka anuani yake hapa na uhifadhi.
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={voiceApiBaseUrl}
+                  onChange={(e) => {
+                    setVoiceApiBaseUrl(e.target.value);
+                    setVoiceUrlTestResult(null);
+                  }}
+                  placeholder={DEFAULT_LIVE_AI_BACKEND_URL}
+                  className="flex-1 px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900"
+                />
+                <button
+                  type="button"
+                  disabled={testingVoiceUrl}
+                  onClick={async () => {
+                    setTestingVoiceUrl(true);
+                    setVoiceUrlTestResult(null);
+                    const target =
+                      normalizeVoiceApiBaseUrl(voiceApiBaseUrl) || DEFAULT_LIVE_AI_BACKEND_URL;
+                    try {
+                      const ctrl = new AbortController();
+                      const timer = window.setTimeout(() => ctrl.abort(), 7000);
+                      const res = await fetch(`${target}/api/health`, { signal: ctrl.signal });
+                      window.clearTimeout(timer);
+                      if (res.ok) {
+                        const data = (await res.json().catch(() => ({}))) as {
+                          geminiVoiceConfigured?: boolean;
+                        };
+                        clearVoiceBackendUnreachable();
+                        setVoiceUrlTestResult({
+                          ok: true,
+                          message: data.geminiVoiceConfigured
+                            ? `Imeunganishwa vizuri (${target})! Sauti halisi ya Kiswahili na Live zipo hewani.`
+                            : `Seva imepatikana (${target}), lakini ufunguo wa sauti ya AI haujawekwa.`,
+                        });
+                      } else {
+                        setVoiceUrlTestResult({
+                          ok: false,
+                          message: `Imeshindikana (${res.status}) kwenye ${target}. Bonyeza Publish ndani ya AI Studio kisha weka link sahihi ya seva iliyo hewani.`,
+                        });
+                      }
+                    } catch {
+                      setVoiceUrlTestResult({
+                        ok: false,
+                        message: `Seva haikujibu kwenye ${target}. Hakikisha umebonyeza Publish na link iko sahihi.`,
+                      });
+                    } finally {
+                      setTestingVoiceUrl(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 text-xs font-bold rounded-lg bg-[#0B1F3A] hover:bg-[#1D4ED8] text-white shrink-0 disabled:opacity-50 cursor-pointer"
+                >
+                  {testingVoiceUrl ? 'Inajaribu...' : 'Jaribu Seva'}
+                </button>
+              </div>
+              {voiceUrlTestResult && (
+                <div
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold border ${
+                    voiceUrlTestResult.ok
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                      : 'bg-red-50 border-red-300 text-red-900'
+                  }`}
+                >
+                  {voiceUrlTestResult.message}
+                </div>
+              )}
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                GitHub Pages haina seva yake ya AI/Sauti — hivyo ili <strong>sauti halisi ya Kiswahili cha Tanzania</strong> na <strong>mazungumzo ya live</strong> vifanye kazi kwa kasi kwenye GitHub, kwanza bonyeza <strong>Publish</strong> hapa ili seva iwe hewani kisha weka anuani yake hapa, bonyeza <strong>Jaribu Seva</strong>, na uhifadhi.
               </p>
             </div>
           </div>
