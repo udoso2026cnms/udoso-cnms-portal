@@ -1,0 +1,103 @@
+name: Sync UDOSO-CNMS Voice Backend to Hugging Face Spaces
+
+on:
+  push:
+    branches: ['main', 'master']
+  workflow_dispatch:
+
+concurrency:
+  group: 'hf-space-sync'
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Hugging Face configuration
+        id: check
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO }}
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE_REPO" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping HF Space sync until HF_TOKEN secret and HF_SPACE_REPO variable are added."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Upload app to Hugging Face Space
+        if: steps.check.outputs.configured == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO }}
+        run: |
+          pip install -q huggingface_hub
+          python3 - <<'PY'
+          import os, tempfile
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          token = os.environ["HF_TOKEN"].strip()
+          repo_id = os.environ["HF_SPACE_REPO"].strip()
+          api = HfApi(token=token)
+
+          # Ensure Space metadata points to Docker SDK on port 7860
+          readme_path = Path(tempfile.gettempdir()) / "HF_SPACE_README.md"
+          readme_path.write_text(
+              "---\n"
+              "title: UDOSO CNMS AI Voice Server\n"
+              "emoji: 🎙️\n"
+              "colorFrom: blue\n"
+              "colorTo: green\n"
+              "sdk: docker\n"
+              "app_port: 7860\n"
+              "pinned: false\n"
+              "---\n\n"
+              "UDOSO-CNMS Portal & Live AI Voice Server (Kiswahili / English).\n",
+              encoding="utf-8",
+          )
+
+          api.upload_folder(
+              folder_path=".",
+              repo_id=repo_id,
+              repo_type="space",
+              commit_message="Sync UDOSO-CNMS portal and AI voice server from GitHub",
+              ignore_patterns=[
+                  ".git",
+                  ".git/*",
+                  ".github",
+                  ".github/*",
+                  ".aistudio",
+                  ".aistudio/*",
+                  "node_modules",
+                  "node_modules/*",
+                  "dist",
+                  "dist/*",
+                  "public/assets/aistudio",
+                  "public/assets/aistudio/*",
+                  "README.md",
+                  ".env",
+                  ".env.*",
+              ],
+          )
+
+          api.upload_file(
+              path_or_fileobj=str(readme_path),
+              path_in_repo="README.md",
+              repo_id=repo_id,
+              repo_type="space",
+              commit_message="Ensure Docker SDK metadata on port 7860",
+          )
+          print(f"Successfully synced to Hugging Face Space: {repo_id}")
+          PY
